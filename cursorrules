@@ -1,0 +1,251 @@
+# 轻量双端电商系统 · Cursor Rules
+
+## 项目概览
+本项目是一个轻量级双端电商系统：
+- **C端**：微信小程序（uni-app + Vue3）— 核心体验，重点打磨
+- **B端**：供货商管理后台（React + Ant Design）— 满足基础看板与增删改查
+- **后端**：Node.js + Express + MySQL + Redis
+- **部署**：腾讯云轻量服务器 + Nginx + HTTPS
+
+开发者为初级开发者，使用 Cursor 辅助开发，代码需要清晰易懂、注释充分。
+
+---
+
+## 一、通用规范
+
+### 语言与注释
+- 所有代码注释、变量命名、函数命名使用**英文**
+- 所有面向开发者的说明（如复杂逻辑解释）在注释中用**中文**补充
+- 每个函数必须有注释说明其作用、参数、返回值
+- 复杂业务逻辑（如订单状态流转、库存扣减）必须逐步注释
+
+```js
+// 好的注释示例
+/**
+ * 微信登录：用 code 换取 openid，生成 JWT 返回给客户端
+ * @param {string} code - 微信小程序 wx.login() 返回的临时凭证
+ * @returns {object} { token, userInfo }
+ */
+async function wxLogin(code) { ... }
+```
+
+### 错误处理
+- 所有异步操作必须有 try/catch
+- 接口统一返回格式：
+```json
+{ "code": 0, "msg": "success", "data": {} }
+{ "code": 1001, "msg": "参数错误", "data": null }
+```
+- 错误码定义在单独的 `constants/errorCode.js` 文件中
+- 绝不在接口里直接 `throw` 原始错误给前端（会暴露服务器信息）
+
+### 安全规范
+- 敏感配置（数据库密码、AppSecret、JWT密钥、微信支付密钥）**只能放在 `.env` 文件**，绝不硬编码在代码里
+- `.env` 文件必须在 `.gitignore` 中
+- 提供 `.env.example` 作为模板（值留空）
+- 所有需要登录的接口必须经过 `authMiddleware` 校验 token
+- B端管理接口必须校验管理员角色，防止 C 端用户越权调用
+
+---
+
+## 二、后端规范（Node.js + Express）
+
+### 目录结构
+```
+server/
+├── index.js            # 入口文件
+├── .env                # 环境变量（不提交 Git）
+├── .env.example        # 环境变量模板
+├── config/
+│   └── db.js           # 数据库连接池
+├── constants/
+│   └── errorCode.js    # 统一错误码
+├── middlewares/
+│   ├── auth.js         # JWT 鉴权中间件
+│   └── errorHandler.js # 全局错误处理
+├── routes/             # 路由定义（只做路由分发）
+│   ├── user.js
+│   ├── product.js
+│   ├── order.js
+│   └── admin.js
+├── controllers/        # 业务逻辑
+│   ├── userController.js
+│   ├── productController.js
+│   ├── orderController.js
+│   └── adminController.js
+└── models/             # 数据库操作（SQL 在这里写）
+    ├── userModel.js
+    ├── productModel.js
+    └── orderModel.js
+```
+
+### 数据库操作
+- 使用 `mysql2/promise` 的连接池，禁止每次请求新建连接
+- SQL 语句写在 model 层，controller 层不写 SQL
+- 使用参数化查询，**禁止拼接 SQL 字符串**（防止 SQL 注入）
+
+```js
+// ✅ 正确
+const [rows] = await pool.query('SELECT * FROM products WHERE id = ?', [id]);
+
+// ❌ 禁止
+const [rows] = await pool.query(`SELECT * FROM products WHERE id = ${id}`);
+```
+
+### 库存操作
+- 扣减库存必须使用数据库事务或 Redis 原子操作
+- 下单时先用 Redis DECR 预扣库存，支付成功后同步到数据库
+- 支付超时/取消订单时必须归还库存
+
+### 订单状态
+订单状态流转只能按以下路径进行，代码中禁止出现状态的"跨级跳转"：
+```
+PENDING_PAYMENT(待付款) → PAID(已付款) → SHIPPED(已发货) → COMPLETED(已完成)
+PENDING_PAYMENT → CANCELLED(已取消)
+PAID → REFUNDING(退款中) → REFUNDED(已退款)
+```
+
+### 微信支付
+- 支付回调接口必须验证微信签名，验证通过才更新订单状态
+- 回调处理必须幂等（同一订单多次回调只处理一次）
+- 退款通过微信官方接口发起，不能手动修改订单金额
+
+---
+
+## 三、C端小程序规范（uni-app + Vue3）
+
+### 目录结构
+```
+miniapp/
+├── pages/              # 页面
+│   ├── index/          # 首页（商品列表）
+│   ├── product/        # 商品详情
+│   ├── cart/           # 购物车
+│   ├── order/          # 订单确认、订单列表
+│   └── user/           # 个人中心
+├── components/         # 公共组件
+├── store/              # Pinia 状态管理
+│   ├── user.js         # 用户信息、token
+│   └── cart.js         # 购物车数据
+├── utils/
+│   ├── request.js      # 请求封装（自动带 token）
+│   └── auth.js         # 登录态检查工具函数
+└── static/             # 静态资源
+```
+
+### 请求封装
+- 所有接口请求通过 `utils/request.js` 发出，不允许在页面里直接调用 `wx.request`
+- request.js 自动在 header 中附加 `Authorization: Bearer {token}`
+- 遇到 401 响应自动清除本地 token 并跳转登录页
+
+### 性能要求（C端是核心体验）
+- 商品列表必须实现分页加载（每页 10-20 条），禁止一次加载全部
+- 商品图片使用懒加载（`lazy-load` 属性）
+- 页面跳转时携带必要参数，避免重复请求
+- 购物车数量变动实时更新，不需要整页刷新
+
+### 登录流程
+```
+用户进入小程序
+  → 检查本地 token 是否存在且有效
+  → 无效则调用 wx.login() 获取 code
+  → 发送 code 到后端 /api/user/login
+  → 后端返回 token，存入 Pinia + 本地缓存
+```
+
+---
+
+## 四、B端管理后台规范（React + Ant Design）
+
+### 目录结构
+```
+admin/
+├── src/
+│   ├── pages/
+│   │   ├── Login/
+│   │   ├── Dashboard/      # 数据看板
+│   │   ├── Products/       # 商品管理
+│   │   ├── Orders/         # 订单管理
+│   │   └── Export/         # 数据导出
+│   ├── components/         # 公共组件
+│   ├── services/           # API 请求封装
+│   ├── store/              # 全局状态（Zustand 或 Context）
+│   └── utils/
+│       └── request.js      # axios 封装
+```
+
+### B端开发原则
+- B端以功能完整为目标，不过度追求 UI 精美
+- 列表页统一使用 Ant Design `<Table>` 组件，支持分页
+- 表单统一使用 Ant Design `<Form>` 组件，含必填校验
+- 数据导出使用 `xlsx` 库生成 Excel 文件，在前端直接下载
+
+---
+
+## 五、数据库规范
+
+### 命名规范
+- 表名：小写下划线，复数形式（`users`, `products`, `orders`）
+- 字段名：小写下划线（`created_at`, `product_name`）
+- 主键统一命名为 `id`，类型 `BIGINT UNSIGNED AUTO_INCREMENT`
+- 时间字段：`created_at` / `updated_at`，类型 `DATETIME`，默认 `CURRENT_TIMESTAMP`
+
+### 核心表清单
+每张表生成时必须包含以下字段，不得省略：
+- `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
+- `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+- `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+- `is_deleted` TINYINT DEFAULT 0（软删除标记，不做物理删除）
+
+### 索引要求
+- 外键字段（如 `user_id`, `product_id`）必须建索引
+- 查询频繁的字段（如 `order_status`, `created_at`）建索引
+- 禁止在无索引字段上做 WHERE 查询大表
+
+---
+
+## 六、Git 规范
+
+### 提交信息格式
+```
+feat: 添加商品列表分页接口
+fix: 修复购物车数量更新不生效的问题
+chore: 更新 .env.example 模板
+refactor: 重构订单状态机逻辑
+```
+
+### 分支策略
+- `main`：只放可运行的稳定代码
+- `dev`：日常开发分支
+- 每个功能模块建一个分支，完成后合并到 dev
+
+### 必须在 .gitignore 中的文件
+```
+.env
+node_modules/
+dist/
+*.log
+```
+
+---
+
+## 七、Cursor 使用约定
+
+### 提问方式
+向 Cursor 提问时，总是提供以下上下文：
+1. 当前已有的数据库表结构（粘贴相关建表 SQL）
+2. 已有的相关代码（如 controller 或 model）
+3. 明确说明用什么技术栈
+
+**好的 Prompt 示例：**
+> "基于以下 orders 表结构 [粘贴SQL]，帮我写一个 Node.js 的 orderModel.js，包含：创建订单、根据ID查询订单、更新订单状态三个函数，使用 mysql2/promise 连接池"
+
+### 代码审查
+Cursor 生成代码后，必须检查：
+- [ ] 是否有 SQL 拼接（安全问题）
+- [ ] 异步函数是否有 try/catch
+- [ ] 敏感信息是否读自 process.env
+- [ ] 接口是否加了 authMiddleware
+
+### 遇到报错
+把**完整的错误信息**（包括堆栈）粘贴给 Cursor，不要只粘贴最后一行。
