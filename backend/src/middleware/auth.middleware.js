@@ -13,6 +13,7 @@ function authMiddleware(req, res, next) {
 
   const secret = process.env.JWT_SECRET;
   if (!secret) {
+    console.log('middleware secret', secret)
     return res.status(500).json({ message: "服务器未配置 JWT_SECRET" });
   }
 

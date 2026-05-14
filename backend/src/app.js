@@ -1,5 +1,7 @@
+require("./config/env");
 const express = require("express");
 const routes = require("./routes");
+
 
 const app = express();
 
