@@ -50,7 +50,6 @@ async function exchangeJsCode(code) {
     err.status = 502;
     throw err;
   }
-  console.log('model data', data)
   return data;
 }
 

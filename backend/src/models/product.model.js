@@ -1,0 +1,178 @@
+const { getPool } = require("../config/database");
+
+function parseMainImages(value) {
+  if (value == null) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function formatProductRow(row) {
+  if (!row) {
+    return null;
+  }
+  return {
+    ...row,
+    main_images: parseMainImages(row.main_images),
+  };
+}
+
+function buildListWhere(query) {
+  const { category_id, status, keyword } = query;
+  const conditions = [];
+  const params = [];
+
+  if (category_id !== undefined && category_id !== "") {
+    conditions.push("category_id = ?");
+    params.push(Number(category_id));
+  }
+
+  if (status !== undefined && status !== "") {
+    conditions.push("status = ?");
+    params.push(Number(status));
+  }
+
+  if (keyword !== undefined && String(keyword).trim()) {
+    const escaped = String(keyword)
+      .trim()
+      .replace(/[%_\\]/g, "\\$&");
+    conditions.push("name LIKE ?");
+    params.push(`%${escaped}%`);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  return { whereClause, params };
+}
+
+async function findList(query) {
+  const pool = getPool();
+  const page = Math.max(1, Number(query.page) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
+  const offset = (page - 1) * pageSize;
+
+  const { whereClause, params } = buildListWhere(query);
+
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM products ${whereClause}`,
+    params
+  );
+  const total = Number(countRows[0].total);
+
+  const [rows] = await pool.query(
+    `SELECT id, category_id, name, description, min_price, sales_count,
+            main_images, status, created_at, updated_at
+     FROM products ${whereClause}
+     ORDER BY id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, pageSize, offset]
+  );
+
+  return {
+    list: rows.map(formatProductRow),
+    total,
+    page,
+    pageSize,
+  };
+}
+
+async function findById(id) {
+  const pool = getPool();
+  const [rows] = await pool.query(
+    `SELECT id, category_id, name, description, min_price, sales_count,
+            main_images, status, created_at, updated_at
+     FROM products WHERE id = ? LIMIT 1`,
+    [id]
+  );
+  return formatProductRow(rows[0] || null);
+}
+
+async function findSkusByProductId(productId) {
+  const skuModel = require("./sku.model");
+  return skuModel.findByProductId(productId);
+}
+
+async function create(data) {
+  const pool = getPool();
+  const mainImagesJson = JSON.stringify(data.main_images || []);
+  const [result] = await pool.query(
+    `INSERT INTO products
+       (category_id, name, description, min_price, main_images, status)
+     VALUES (?, ?, ?, ?, ?, 0)`,
+    [
+      data.category_id,
+      data.name,
+      data.description ?? null,
+      data.min_price,
+      mainImagesJson,
+    ]
+  );
+  return findById(result.insertId);
+}
+
+async function updateById(id, data) {
+  const pool = getPool();
+  const mainImagesJson = JSON.stringify(data.main_images || []);
+  await pool.query(
+    `UPDATE products
+     SET category_id = ?, name = ?, description = ?, min_price = ?, main_images = ?
+     WHERE id = ?`,
+    [
+      data.category_id,
+      data.name,
+      data.description ?? null,
+      data.min_price,
+      mainImagesJson,
+      id,
+    ]
+  );
+  return findById(id);
+}
+
+async function updateStatus(id, status) {
+  const pool = getPool();
+  await pool.query("UPDATE products SET status = ? WHERE id = ?", [status, id]);
+  return findById(id);
+}
+
+async function deleteWithSkus(id) {
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query("DELETE FROM skus WHERE product_id = ?", [id]);
+    const [result] = await conn.query("DELETE FROM products WHERE id = ?", [
+      id,
+    ]);
+    await conn.commit();
+    return result.affectedRows > 0;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+module.exports = {
+  findList,
+  findById,
+  findSkusByProductId,
+  create,
+  updateById,
+  updateStatus,
+  deleteWithSkus,
+  parseMainImages,
+};

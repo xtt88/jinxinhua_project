@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
 const authModel = require("../models/auth.model");
+const userModel = require("../models/user.model");
 
 function getJwtSecret() {
   return process.env.JWT_SECRET;
@@ -22,13 +23,16 @@ async function wxLogin(req, res, next) {
     }
 
     const session = await authModel.exchangeJsCode(code.trim());
-    const payload = { openid: session.openid };
-    if (session.unionid) {
-      payload.unionid = session.unionid;
-    }
+    const user = await userModel.findOrCreateByOpenid(session.openid);
+
+    const payload = {
+      id: user.id,
+      openid: user.openid,
+    };
 
     const expiresIn = getJwtExpiresIn();
     const token = jwt.sign(payload, secret, { expiresIn });
+    console.log('payload', payload)
 
     res.json({
       token,
@@ -41,8 +45,8 @@ async function wxLogin(req, res, next) {
 
 function getMe(req, res) {
   res.json({
+    id: req.user.id,
     openid: req.user.openid,
-    unionid: req.user.unionid,
   });
 }
 
