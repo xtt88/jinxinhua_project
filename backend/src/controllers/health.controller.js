@@ -1,8 +1,9 @@
+const { success } = require("../utils/response");
 const healthModel = require("../models/health.model");
 
 async function getHealth(req, res, next) {
   try {
-    res.json({
+    success(res, {
       status: "ok",
       uptime: process.uptime(),
     });
@@ -14,7 +15,7 @@ async function getHealth(req, res, next) {
 async function getDbHealth(req, res, next) {
   try {
     const row = await healthModel.pingDatabase();
-    res.json({
+    success(res, {
       status: "ok",
       database: row,
     });

@@ -1,10 +1,49 @@
 const { Router } = require("express");
 const healthRoutes = require("./health.routes");
-const authRoutes = require("./auth.routes");
+const clientAuthRoutes = require("./client/auth.routes");
+const clientProductRoutes = require("./client/product.routes");
+const clientCartRoutes = require("./client/cart.routes");
+const clientOrderRoutes = require("./client/order.routes");
+const adminRoutes = require("./admin");
+
+/**
+ * 按域名分流：api.jinxinhua.cn → C 端，admin.jinxinhua.cn → B 端
+ * 两域路径均为 /api/products 等，不含 /client/ 或 /admin/ 前缀
+ */
+function isAdminHost(req) {
+  const host = (req.hostname || req.get("host") || "")
+    .split(":")[0]
+    .toLowerCase();
+  return host === "admin.jinxinhua.cn";
+}
+
+function createClientRouter() {
+  const router = Router();
+  router.use(healthRoutes);
+  router.use("/auth", clientAuthRoutes);
+  router.use("/products", clientProductRoutes);
+  router.use("/cart", clientCartRoutes);
+  router.use("/orders", clientOrderRoutes);
+  return router;
+}
+
+function createAdminRouter() {
+  const router = Router();
+  router.use(healthRoutes);
+  router.use(adminRoutes);
+  return router;
+}
+
+const clientRouter = createClientRouter();
+const adminRouter = createAdminRouter();
 
 const router = Router();
 
-router.use(healthRoutes);
-router.use("/auth", authRoutes);
+router.use((req, res, next) => {
+  if (isAdminHost(req)) {
+    return adminRouter(req, res, next);
+  }
+  return clientRouter(req, res, next);
+});
 
 module.exports = router;

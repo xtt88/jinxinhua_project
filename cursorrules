@@ -203,6 +203,7 @@ admin/
 │       └── request.js          # axios 封装（拦截器、token 注入、错误弹窗）
 ```
 
+<<<<<<< HEAD
 ### 4.2 设计规范约束（DESIGN.md）
 
 **这是 B端前端最重要的约束，必须严格遵守：**
@@ -339,28 +340,212 @@ axios.get('/api/products');
    - [ ] 表单是否有必填校验
    - [ ] 危险操作（删除/上下架）是否有二次确认
 ```
+=======
+### B端开发原则
+- B端以功能完整为目标，不过度追求 UI 精美，不过度设计
+- 列表页统一使用 Ant Design `<Table>` 组件，支持分页
+- 表单统一使用 Ant Design `<Form>` 组件，含必填校验
+- 数据导出使用 `xlsx` 库生成 Excel 文件，在前端直接下载
+- 每次只实现一个独立模块
+- 代码风格保持与现有项目一致
+>>>>>>> d41f3643797ad2e5760af10a99ae9198cdf3972c
 
 ---
 
 ## 五、数据库规范
 
-### 命名规范
-- 表名：小写下划线，复数形式（`users`, `products`, `orders`）
-- 字段名：小写下划线（`created_at`, `product_name`）
-- 主键统一命名为 `id`，类型 `BIGINT UNSIGNED AUTO_INCREMENT`
-- 时间字段：`created_at` / `updated_at`，类型 `DATETIME`，默认 `CURRENT_TIMESTAMP`
+### 当前数据库表结构
 
-### 核心表清单
-每张表生成时必须包含以下字段，不得省略：
-- `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY
-- `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
-- `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-- `is_deleted` TINYINT DEFAULT 0（软删除标记，不做物理删除）
+#### users（用户表）
+存储系统用户基础信息。
 
-### 索引要求
-- 外键字段（如 `user_id`, `product_id`）必须建索引
-- 查询频繁的字段（如 `order_status`, `created_at`）建索引
-- 禁止在无索引字段上做 WHERE 查询大表
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| openid | varchar | 微信OpenID |
+| username | varchar | 用户昵称 |
+| avatar_url | varchar | 用户头像 |
+| phone | varchar | 手机号 |
+| is_active | tinyint | 是否启用 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+#### addresses（收货地址表）
+存储用户收货地址信息。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| user_id | bigint | 用户ID，关联 users.id |
+| name | varchar | 收货人姓名 |
+| phone | varchar | 收货人手机号 |
+| province | varchar | 省份 |
+| city | varchar | 城市 |
+| district | varchar | 区/县 |
+| detail | varchar | 详细地址 |
+| is_default | tinyint | 是否默认地址 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+#### categories（商品分类表）
+存储商品分类信息，支持多级分类。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| parent_id | bigint | 父级分类ID |
+| name | varchar | 分类名称 |
+| level | int | 分类层级 |
+
+---
+
+#### products（商品表）
+存储商品SPU信息。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| category_id | bigint | 分类ID，关联 categories.id |
+| name | varchar | 商品名称 |
+| description | text | 商品描述 |
+| min_price | decimal | 最低售价 |
+| sales_count | int | 销量 |
+| main_images | json | 商品主图 |
+| status | tinyint | 商品状态 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+#### skus（商品SKU表）
+存储商品规格SKU信息。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| product_id | bigint | 商品ID，关联 products.id |
+| attributes | json | SKU规格属性 |
+| price | decimal | SKU价格 |
+| stock | int | SKU库存 |
+| sku_code | varchar | SKU编码 |
+| is_default | tinyint | 是否默认SKU |
+| status | tinyint | SKU状态 |
+
+---
+
+#### cart_items（购物车表）
+存储用户购物车商品。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| user_id | bigint | 用户ID，关联 users.id |
+| product_id | bigint | 商品ID，关联 products.id |
+| quantity | int | 商品数量 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+#### orders（订单表）
+存储用户订单信息。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| order_no | varchar | 订单编号 |
+| user_id | bigint | 用户ID，关联 users.id |
+| address_id | bigint | 收货地址ID，关联 addresses.id |
+| address_snap | json | 下单时地址快照 |
+| total_amount | decimal | 订单总金额 |
+| freight | decimal | 运费 |
+| pay_amount | decimal | 实付金额 |
+| status | tinyint | 订单状态 |
+| pay_time | datetime | 支付时间 |
+| wx_pay_no | varchar | 微信支付单号 |
+| remark | varchar | 用户备注 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+#### order_items（订单明细表）
+存储订单中的商品明细。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| order_id | bigint | 订单ID，关联 orders.id |
+| product_id | bigint | 商品ID，关联 products.id |
+| product_snap | json | 商品快照 |
+| quantity | int | 商品数量 |
+| unit_price | decimal | 商品单价 |
+| subtotal | decimal | 小计金额 |
+
+---
+
+#### refunds（退款表）
+存储订单退款记录。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 主键ID |
+| order_id | bigint | 订单ID，关联 orders.id |
+| user_id | bigint | 用户ID，关联 users.id |
+| reason | varchar | 退款原因 |
+| amount | decimal | 退款金额 |
+| status | tinyint | 退款状态 |
+| admin_remark | varchar | 管理员备注 |
+| created_at | datetime | 创建时间 |
+| updated_at | datetime | 更新时间 |
+
+---
+
+### 表关系说明
+
+- users 与 addresses：一对多
+- users 与 orders：一对多
+- users 与 cart_items：一对多
+- users 与 refunds：一对多
+
+- categories 与 products：一对多
+- products 与 skus：一对多
+- products 与 order_items：一对多
+- products 与 cart_items：一对多
+
+- orders 与 order_items：一对多
+- orders 与 refunds：一对多
+
+- addresses 与 orders：一对多
+
+---
+
+### 业务说明
+
+#### 商品体系
+- products 为 SPU（标准商品）
+- skus 为 SKU（具体规格）
+- 一个商品可对应多个 SKU
+
+#### 订单快照
+为防止商品或地址后续修改影响历史订单：
+- orders.address_snap 保存下单时地址信息
+- order_items.product_snap 保存下单时商品信息
+
+#### 分类体系
+categories 使用：
+- parent_id 实现树形分类
+- level 表示分类层级
+
+#### 退款体系
+refunds 与 orders 关联：
+- 支持订单退款
+- 支持退款状态流转
+- 支持管理员处理备注
 
 ---
 
@@ -388,8 +573,15 @@ dist/
 ```
 
 ---
+## 七、AI编码行为准则
 
-## 七、Cursor 使用约定
+- 实现前先说明假设，遇到歧义停下来问，不要默默选一种
+- 只实现被要求的功能，不加"顺手"的抽象或优化
+- 改动已有代码时，只碰与任务直接相关的行
+- 多步任务先列计划和验收标准，再逐步执行
+- 如果 50 行能解决，不要写 200 行
+
+## 八、Cursor 使用约定
 
 ### 提问方式
 向 Cursor 提问时，总是提供以下上下文：
@@ -425,3 +617,5 @@ dist/
 
 ### 遇到报错
 把**完整的错误信息**（包括堆栈）粘贴给 Cursor，不要只粘贴最后一行。
+
+

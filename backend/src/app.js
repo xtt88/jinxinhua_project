@@ -1,5 +1,9 @@
+require("./config/env");
 const express = require("express");
 const routes = require("./routes");
+const { errorHandler } = require("./middleware/errorHandler");
+const { fail } = require("./utils/response");
+const { ErrorCode } = require("./constants/errorCode");
 
 const app = express();
 
@@ -9,16 +13,13 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api", routes);
 
 app.use((req, res) => {
-  res.status(404).json({ message: "Not Found" });
+  fail(res, {
+    code: ErrorCode.NOT_FOUND,
+    msg: "Not Found",
+    httpStatus: 404,
+  });
 });
 
-app.use((err, req, res, _next) => {
-  const status = Number(err.status) || 500;
-  const body = { message: err.message || "Internal Server Error" };
-  if (err.errcode !== undefined) {
-    body.errcode = err.errcode;
-  }
-  res.status(status).json(body);
-});
+app.use(errorHandler);
 
 module.exports = app;

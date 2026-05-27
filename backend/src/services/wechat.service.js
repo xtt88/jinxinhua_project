@@ -1,9 +1,7 @@
-const WX_CODE2SESSION =
-  "https://api.weixin.qq.com/sns/jscode2session";
+const WX_CODE2SESSION = "https://api.weixin.qq.com/sns/jscode2session";
 
 function getWechatCredentials() {
-  const appid =
-    process.env.WECHAT_APPID || process.env.APPID;
+  const appid = process.env.WECHAT_APPID || process.env.APPID;
   const secret =
     process.env.WECHAT_APP_SECRET ||
     process.env.APPSecret ||
@@ -56,4 +54,5 @@ async function exchangeJsCode(code) {
 
 module.exports = {
   exchangeJsCode,
+  getWechatCredentials,
 };
