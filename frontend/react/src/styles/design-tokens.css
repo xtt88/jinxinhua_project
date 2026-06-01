@@ -1,0 +1,97 @@
+/**
+ * Design tokens from DESIGN.md — do not hardcode colors or spacing elsewhere.
+ */
+:root {
+  /* Colors */
+  --color-surface: #fbf9f8;
+  --color-surface-dim: #dbdad9;
+  --color-surface-bright: #fbf9f8;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f5f3f3;
+  --color-surface-container: #efeded;
+  --color-surface-container-high: #e9e8e7;
+  --color-surface-container-highest: #e4e2e2;
+  --color-on-surface: #1b1c1c;
+  --color-on-surface-variant: #424654;
+  --color-inverse-surface: #303031;
+  --color-inverse-on-surface: #f2f0f0;
+  --color-outline: #737785;
+  --color-outline-variant: #c2c6d6;
+  --color-surface-tint: #0058cc;
+  --color-primary: #0045a3;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #005bd3;
+  --color-on-primary-container: #d3deff;
+  --color-inverse-primary: #b0c6ff;
+  --color-secondary: #006c50;
+  --color-on-secondary: #ffffff;
+  --color-error: #ba1a1a;
+  --color-on-error: #ffffff;
+  --color-background: #fbf9f8;
+  --color-on-background: #1b1c1c;
+  --color-surface-variant: #e4e2e2;
+
+  /* Typography — display-lg */
+  --font-display-lg-size: 30px;
+  --font-display-lg-weight: 700;
+  --font-display-lg-line-height: 38px;
+  --font-display-lg-letter-spacing: -0.02em;
+
+  /* Typography — headline-md */
+  --font-headline-md-size: 20px;
+  --font-headline-md-weight: 600;
+  --font-headline-md-line-height: 28px;
+  --font-headline-md-letter-spacing: -0.01em;
+
+  /* Typography — headline-sm */
+  --font-headline-sm-size: 16px;
+  --font-headline-sm-weight: 600;
+  --font-headline-sm-line-height: 24px;
+
+  /* Typography — body-lg */
+  --font-body-lg-size: 16px;
+  --font-body-lg-weight: 400;
+  --font-body-lg-line-height: 24px;
+
+  /* Typography — body-md */
+  --font-body-md-size: 14px;
+  --font-body-md-weight: 400;
+  --font-body-md-line-height: 20px;
+
+  /* Typography — body-sm */
+  --font-body-sm-size: 13px;
+  --font-body-sm-weight: 400;
+  --font-body-sm-line-height: 18px;
+
+  /* Typography — label-md */
+  --font-label-md-size: 12px;
+  --font-label-md-weight: 600;
+  --font-label-md-line-height: 16px;
+  --font-label-md-letter-spacing: 0.02em;
+
+  /* Typography — label-sm */
+  --font-label-sm-size: 11px;
+  --font-label-sm-weight: 500;
+  --font-label-sm-line-height: 14px;
+
+  --font-family-base: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Border radius */
+  --rounded-sm: 0.25rem;
+  --rounded-default: 0.5rem;
+  --rounded-md: 0.75rem;
+  --rounded-lg: 1rem;
+  --rounded-xl: 1.5rem;
+  --rounded-full: 9999px;
+
+  /* Spacing */
+  --spacing-base: 4px;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-sidebar-width: 240px;
+  --spacing-container-max: 1280px;
+  --spacing-gutter: 20px;
+}
