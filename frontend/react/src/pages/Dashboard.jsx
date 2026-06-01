@@ -1,5 +1,5 @@
-import { Typography } from 'antd'
+import PageLayout from '../components/PageLayout'
 
 export default function Dashboard() {
-  return <Typography.Title level={4}>数据看板</Typography.Title>
+  return <PageLayout title="首页">数据看板内容待开发</PageLayout>
 }

@@ -1,5 +1,10 @@
-import { Typography } from 'antd'
+import { Button } from 'antd'
+import PageLayout from '../components/PageLayout'
 
 export default function Products() {
-  return <Typography.Title level={4}>商品管理</Typography.Title>
+  return (
+    <PageLayout title="产品管理" actions={<Button type="primary">+ 添加产品</Button>}>
+      产品管理内容待开发
+    </PageLayout>
+  )
 }
