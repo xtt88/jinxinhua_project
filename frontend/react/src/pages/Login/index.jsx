@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BankOutlined, LockOutlined, MobileOutlined, QrcodeOutlined, SafetyOutlined } from '@ant-design/icons'
 import { Button, Checkbox, Form, Input, message } from 'antd'
-import { login } from '../../services/auth'
+import { getUserInfo, login } from '../../services/auth'
 import useAuthStore from '../../store/authStore'
 import styles from './index.module.css'
 
@@ -19,9 +19,21 @@ export default function Login() {
         phone: values.phone,
         password: values.password,
       })
-      setAuth(data.token, data.adminInfo, remember)
+      setAuth(
+        data.token,
+        { phone: data.phone, name: data.name ?? null, role: data.role },
+        remember
+      )
+
       message.success('登录成功')
       navigate('/dashboard', { replace: true })
+
+      try {
+        const adminInfo = await getUserInfo()
+        setAuth(data.token, adminInfo, remember)
+      } catch (error) {
+        console.warn('获取用户信息失败，将使用登录返回的基础信息', error)
+      }
     } catch (error) {
       message.error(error.message || '登录失败，请稍后重试')
     } finally {

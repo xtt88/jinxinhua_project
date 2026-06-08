@@ -44,7 +44,7 @@ function getSelectedKeys(pathname) {
 }
 
 function getAvatarLetter(adminInfo) {
-  const name = adminInfo?.name || adminInfo?.nickname || adminInfo?.username || '管理员'
+  const name = adminInfo?.name || adminInfo?.nickname || adminInfo?.phone || '管理员'
   return String(name).charAt(0).toUpperCase()
 }
 
@@ -55,8 +55,8 @@ export default function PageLayout({ title, actions, children }) {
 
   const selectedKeys = useMemo(() => getSelectedKeys(pathname), [pathname])
 
-  const displayName = adminInfo?.name || adminInfo?.nickname || adminInfo?.username || '管理员'
-  const displayEmail = adminInfo?.email || adminInfo?.phone || ''
+  const displayName = adminInfo?.name || adminInfo?.nickname || adminInfo?.phone || '管理员'
+  const displayEmail = adminInfo?.email || ''
 
   const handleMenuClick = ({ key }) => {
     navigate(key)

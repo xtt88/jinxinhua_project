@@ -1,79 +1,95 @@
+import axios from 'axios'
+import { message } from 'antd'
 import useAuthStore, { getAuthToken } from '../store/authStore'
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || ''
+/** 1002=未登录/凭证无效；1003=无权限，不应清 token */
+const AUTH_ERROR_CODES = [1002]
 
-class ApiError extends Error {
-  constructor(message, code, httpStatus) {
-    super(message)
+export class ApiError extends Error {
+  constructor(msg, code, httpStatus) {
+    super(msg)
     this.name = 'ApiError'
     this.code = code
     this.httpStatus = httpStatus
   }
 }
 
-async function parseResponse(response) {
-  let payload
-  try {
-    payload = await response.json()
-  } catch {
-    throw new ApiError('网络异常，请稍后重试', null, response.status)
+function redirectToLogin() {
+  useAuthStore.getState().clearAuth()
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login'
   }
-
-  if (payload.code !== 0) {
-    if (response.status === 401) {
-      useAuthStore.getState().clearAuth()
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login'
-      }
-    }
-    throw new ApiError(payload.msg || '请求失败', payload.code, response.status)
-  }
-
-  return payload.data
 }
 
-async function request(method, url, data) {
-  const token = getAuthToken()
-  const headers = {
+function handleBusinessPayload(payload, httpStatus) {
+  const { code, msg } = payload
+
+  if (AUTH_ERROR_CODES.includes(code)) {
+    redirectToLogin()
+  }
+
+  const errorMsg = msg || '请求失败'
+  message.error(errorMsg)
+  return Promise.reject(new ApiError(errorMsg, code, httpStatus))
+}
+
+const axiosInstance = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
+  timeout: 30000,
+  headers: {
     Accept: 'application/json',
-  }
+  },
+})
 
-  if (data !== undefined) {
-    headers['Content-Type'] = 'application/json'
-  }
-
+axiosInstance.interceptors.request.use((config) => {
+  const token = getAuthToken()
   if (token) {
-    headers.Authorization = `Bearer ${token}`
+    config.headers.Authorization = `Bearer ${token}`
   }
+  return config
+})
 
-  let response
-  try {
-    response = await fetch(`${baseURL}${url}`, {
-      method,
-      headers,
-      body: data !== undefined ? JSON.stringify(data) : undefined,
-    })
-  } catch {
-    throw new ApiError('网络异常，请稍后重试')
+axiosInstance.interceptors.response.use(
+  (response) => {
+    const payload = response.data
+
+    if (!payload || typeof payload.code !== 'number') {
+      return payload
+    }
+
+    if (payload.code === 0) {
+      return payload.data
+    }
+
+    return handleBusinessPayload(payload, response.status)
+  },
+  (error) => {
+    const payload = error.response?.data
+
+    if (payload && typeof payload.code === 'number') {
+      return handleBusinessPayload(payload, error.response?.status)
+    }
+
+    message.error('网络异常，请稍后重试')
+    return Promise.reject(
+      new ApiError('网络异常，请稍后重试', null, error.response?.status)
+    )
   }
+)
 
-  return parseResponse(response)
+const request = {
+  get(url, config) {
+    return axiosInstance.get(url, config)
+  },
+  post(url, data, config) {
+    return axiosInstance.post(url, data, config)
+  },
+  put(url, data, config) {
+    return axiosInstance.put(url, data, config)
+  },
+  delete(url, config) {
+    return axiosInstance.delete(url, config)
+  },
 }
 
-const http = {
-  get(url) {
-    return request('GET', url)
-  },
-  post(url, data) {
-    return request('POST', url, data)
-  },
-  put(url, data) {
-    return request('PUT', url, data)
-  },
-  delete(url) {
-    return request('DELETE', url)
-  },
-}
-
-export { ApiError }
-export default http
+export default request
