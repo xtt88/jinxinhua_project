@@ -12,15 +12,15 @@ function getJwtExpiresIn() {
 }
 
 /**
- * 管理员账号密码登录
+ * 管理员手机号密码登录
  */
 async function login(req, res, next) {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) {
+    const { phone, password } = req.body;
+    if (!phone || !password) {
       return fail(res, {
         code: ErrorCode.PARAM_INVALID,
-        msg: "用户名和密码不能为空",
+        msg: "手机号和密码不能为空",
       });
     }
 
@@ -33,23 +33,38 @@ async function login(req, res, next) {
       });
     }
 
-    const admin = await adminModel.verifyCredentials(username, password);
+    const admin = await adminModel.verifyCredentials(phone, password);
     if (!admin) {
       return fail(res, {
         code: ErrorCode.ADMIN_CREDENTIALS_INVALID,
-        msg: "用户名或密码错误",
+        msg: "手机号或密码错误",
         httpStatus: 401,
       });
     }
 
+    if (admin.id > 0) {
+      await adminModel.updateLastLoginAt(admin.id);
+    }
+
     const expiresIn = getJwtExpiresIn();
     const token = jwt.sign(
-      { id: admin.id, username: admin.username, role: "admin" },
+      {
+        id: admin.id,
+        name: admin.name,
+        phone: admin.phone,
+        role: admin.role,
+      },
       secret,
       { expiresIn }
     );
 
-    success(res, { token, expiresIn, username: admin.username });
+    success(res, {
+      token,
+      expiresIn,
+      phone: admin.phone,
+      name: admin.name,
+      role: admin.role,
+    });
   } catch (err) {
     next(err);
   }
@@ -60,8 +75,8 @@ async function login(req, res, next) {
  */
 function getMe(req, res) {
   success(res, {
-    id: req.user.id,
-    username: req.user.username,
+    name: req.user.name ?? null,
+    phone: req.user.phone,
     role: req.user.role,
   });
 }

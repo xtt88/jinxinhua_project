@@ -73,7 +73,7 @@ async function getDetail(req, res, next) {
       });
     }
 
-    const product = await productModel.findById(id);
+    const product = await productModel.findDetailById(id);
     if (!product) {
       return fail(res, {
         code: ErrorCode.PRODUCT_NOT_FOUND,
@@ -82,8 +82,7 @@ async function getDetail(req, res, next) {
       });
     }
 
-    const skus = await productModel.findSkusByProductId(id);
-    success(res, { ...product, skus });
+    success(res, product);
   } catch (err) {
     next(err);
   }

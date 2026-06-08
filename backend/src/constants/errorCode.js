@@ -57,6 +57,12 @@ const ErrorCode = {
 
   // 管理员 45xxx
   ADMIN_CREDENTIALS_INVALID: 45001,
+
+  // 上传 46xxx
+  UPLOAD_FILE_REQUIRED: 46001,
+  UPLOAD_TYPE_INVALID: 46002,
+  UPLOAD_SIZE_EXCEEDED: 46003,
+  UPLOAD_FAILED: 46004,
 };
 
 const ErrorMessages = {

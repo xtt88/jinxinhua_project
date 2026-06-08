@@ -37,14 +37,6 @@ function validateMainImages(main_images) {
   return { ok: true, value: main_images };
 }
 
-function validateMinPrice(min_price) {
-  const price = Number(min_price);
-  if (!Number.isInteger(price) || price < 0) {
-    return { ok: false, message: "min_price 必须为非负整数（单位：分）" };
-  }
-  return { ok: true, value: price };
-}
-
 async function validateCategoryId(category_id) {
   const id = Number(category_id);
   if (!id) {
@@ -73,6 +65,20 @@ function validateStock(stock) {
   return { ok: true, value };
 }
 
+function validateBrandAndProductName(brand_name, product_name) {
+  if (!brand_name || typeof brand_name !== "string" || !brand_name.trim()) {
+    return { ok: false, message: "品牌名不能为空" };
+  }
+  if (!product_name || typeof product_name !== "string" || !product_name.trim()) {
+    return { ok: false, message: "商品名不能为空" };
+  }
+  return {
+    ok: true,
+    brand_name: brand_name.trim(),
+    product_name: product_name.trim(),
+  };
+}
+
 function validateAttributes(attributes) {
   if (attributes === undefined || attributes === null) {
     return { ok: true, value: {} };
@@ -87,9 +93,13 @@ function validateAttributes(attributes) {
   return { ok: true, value: attributes };
 }
 
-function validateSkuInput(sku, { requireStatus = false } = {}) {
-  const attrsResult = validateAttributes(sku.attributes);
-  if (!attrsResult.ok) return attrsResult;
+function validateSkuInput(sku, { requireStatus = false, skipAttributes = false } = {}) {
+  let attributesValue;
+  if (!skipAttributes) {
+    const attrsResult = validateAttributes(sku.attributes);
+    if (!attrsResult.ok) return attrsResult;
+    attributesValue = attrsResult.value;
+  }
 
   const priceResult = validatePrice(sku.price);
   if (!priceResult.ok) return priceResult;
@@ -109,20 +119,22 @@ function validateSkuInput(sku, { requireStatus = false } = {}) {
     return { ok: false, message: "status 不能为空" };
   }
 
-  return {
-    ok: true,
-    value: {
-      attributes: attrsResult.value,
-      price: priceResult.value,
-      stock: stockResult.value,
-      sku_code:
-        sku.sku_code === undefined || sku.sku_code === null
-          ? null
-          : String(sku.sku_code),
-      is_default: isDefault,
-      status,
-    },
+  const value = {
+    price: priceResult.value,
+    stock: stockResult.value,
+    sku_code:
+      sku.sku_code === undefined || sku.sku_code === null
+        ? null
+        : String(sku.sku_code),
+    is_default: isDefault,
+    status,
   };
+
+  if (!skipAttributes) {
+    value.attributes = attributesValue;
+  }
+
+  return { ok: true, value };
 }
 
 // --- 分类 ---
@@ -258,13 +270,12 @@ async function getDetail(req, res, next) {
       return fail(res, { code: ErrorCode.PRODUCT_ID_INVALID, msg: "无效的商品 id" });
     }
 
-    const product = await productModel.findById(id);
+    const product = await productModel.findDetailById(id);
     if (!product) {
       return fail(res, { code: ErrorCode.PRODUCT_NOT_FOUND, msg: "商品不存在", httpStatus: 404 });
     }
 
-    const skus = await productModel.findSkusByProductId(id);
-    success(res, { ...product, skus });
+    success(res, product);
   } catch (err) {
     next(err);
   }
@@ -272,20 +283,16 @@ async function getDetail(req, res, next) {
 
 async function createProduct(req, res, next) {
   try {
-    const { category_id, name, description, min_price, main_images } = req.body;
+    const { category_id, brand_name, product_name, description, main_images } = req.body;
 
-    if (!name || typeof name !== "string" || !name.trim()) {
-      return fail(res, { code: ErrorCode.PRODUCT_NAME_EMPTY, msg: "商品名称不能为空" });
+    const nameResult = validateBrandAndProductName(brand_name, product_name);
+    if (!nameResult.ok) {
+      return fail(res, { code: ErrorCode.PRODUCT_NAME_EMPTY, msg: nameResult.message });
     }
 
     const categoryResult = await validateCategoryId(category_id);
     if (!categoryResult.ok) {
       return fail(res, { code: ErrorCode.PRODUCT_CATEGORY_INVALID, msg: categoryResult.message });
-    }
-
-    const priceResult = validateMinPrice(min_price);
-    if (!priceResult.ok) {
-      return fail(res, { code: ErrorCode.PRODUCT_PRICE_INVALID, msg: priceResult.message });
     }
 
     const imagesResult = validateMainImages(main_images);
@@ -295,9 +302,9 @@ async function createProduct(req, res, next) {
 
     const created = await productModel.create({
       category_id: categoryResult.value,
-      name: name.trim(),
+      brand_name: nameResult.brand_name,
+      product_name: nameResult.product_name,
       description: description ?? null,
-      min_price: priceResult.value,
       main_images: imagesResult.value,
     });
     success(res, created);
@@ -318,15 +325,16 @@ async function updateProduct(req, res, next) {
       return fail(res, { code: ErrorCode.PRODUCT_NOT_FOUND, msg: "商品不存在", httpStatus: 404 });
     }
 
-    const { category_id, name, description, min_price, main_images } = req.body;
+    const { category_id, brand_name, product_name, description, main_images } = req.body;
+
+    const nameResult = validateBrandAndProductName(brand_name, product_name);
+    if (!nameResult.ok) {
+      return fail(res, { code: ErrorCode.PRODUCT_NAME_EMPTY, msg: nameResult.message });
+    }
+
     const categoryResult = await validateCategoryId(category_id);
     if (!categoryResult.ok) {
       return fail(res, { code: ErrorCode.PRODUCT_CATEGORY_INVALID, msg: categoryResult.message });
-    }
-
-    const priceResult = validateMinPrice(min_price);
-    if (!priceResult.ok) {
-      return fail(res, { code: ErrorCode.PRODUCT_PRICE_INVALID, msg: priceResult.message });
     }
 
     const imagesResult = validateMainImages(main_images);
@@ -336,9 +344,9 @@ async function updateProduct(req, res, next) {
 
     const updated = await productModel.updateById(id, {
       category_id: categoryResult.value,
-      name: String(name).trim(),
+      brand_name: nameResult.brand_name,
+      product_name: nameResult.product_name,
       description: description ?? null,
-      min_price: priceResult.value,
       main_images: imagesResult.value,
     });
     success(res, updated);
@@ -389,7 +397,82 @@ async function deleteProduct(req, res, next) {
   }
 }
 
+function validateImages(images) {
+  if (images === undefined || images === null) {
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(images)) {
+    return { ok: false, message: "images 必须为数组" };
+  }
+  if (!images.every((item) => typeof item === "string")) {
+    return { ok: false, message: "images 元素必须为字符串 URL" };
+  }
+  return { ok: true, value: images };
+}
+
 // --- SKU ---
+
+async function createSku(req, res, next) {
+  try {
+    const { product_id, price, stock, sku_code, images, attributes } = req.body;
+
+    const productId = Number(product_id);
+    if (!productId) {
+      return fail(res, { code: ErrorCode.SKU_PRODUCT_ID_INVALID, msg: "无效的商品 id" });
+    }
+
+    const product = await productModel.findById(productId);
+    if (!product) {
+      return fail(res, { code: ErrorCode.PRODUCT_NOT_FOUND, msg: "商品不存在", httpStatus: 404 });
+    }
+
+    const attrsResult = skuModel.validateAttributesAgainstKeys(
+      product.attribute_keys,
+      attributes
+    );
+    if (!attrsResult.ok) {
+      return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: attrsResult.message });
+    }
+
+    const priceResult = validatePrice(price);
+    if (!priceResult.ok) {
+      return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: priceResult.message });
+    }
+
+    const stockResult = validateStock(stock);
+    if (!stockResult.ok) {
+      return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: stockResult.message });
+    }
+
+    const imagesResult = validateImages(images);
+    if (!imagesResult.ok) {
+      return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: imagesResult.message });
+    }
+
+    const attributesHash = skuModel.computeAttributesHash(
+      product.attribute_keys,
+      attrsResult.value
+    );
+
+    const created = await skuModel.create({
+      product_id: productId,
+      attributes: attrsResult.value,
+      attributes_hash: attributesHash,
+      price: priceResult.value,
+      stock: stockResult.value,
+      sku_code:
+        sku_code === undefined || sku_code === null ? null : String(sku_code),
+      images: imagesResult.value,
+    });
+
+    res.status(201).json({ code: ErrorCode.OK, msg: "success", data: created });
+  } catch (err) {
+    if (err.code === "ER_DUP_ENTRY") {
+      return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: "该规格组合已存在" });
+    }
+    next(err);
+  }
+}
 
 async function listSkusByProduct(req, res, next) {
   try {
@@ -460,7 +543,11 @@ async function updateSku(req, res, next) {
       return fail(res, { code: ErrorCode.SKU_NOT_FOUND, msg: "SKU 不存在", httpStatus: 404 });
     }
 
-    const result = validateSkuInput(req.body, { requireStatus: true });
+    if ("attributes" in req.body) {
+      return res.status(400).json({ error: "规格属性不可修改，请删除后重新创建" });
+    }
+
+    const result = validateSkuInput(req.body, { requireStatus: true, skipAttributes: true });
     if (!result.ok) {
       return fail(res, { code: ErrorCode.SKU_VALIDATION_FAILED, msg: result.message });
     }
@@ -506,6 +593,7 @@ module.exports = {
   updateProduct,
   updateProductStatus,
   deleteProduct,
+  createSku,
   listSkusByProduct,
   batchCreateSkus,
   updateSku,
