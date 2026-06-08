@@ -6,6 +6,7 @@
 - **B端**：供货商管理后台（React + Ant Design）— 满足基础看板与增删改查
 - **后端**：Node.js + Express + MySQL + Redis
 - **部署**：腾讯云轻量服务器 + Nginx + HTTPS
+- **API 分流**：C/B 端共用同一 Node 进程与同一 MySQL，通过 **请求 Host 域名** 区分路由（见下文「API 域名与路由」），**URL 中不使用** `/client/`、`/admin/` 等业务前缀
 
 开发者为初级开发者，使用 Cursor 辅助开发，代码需要清晰易懂、注释充分。
 
@@ -46,40 +47,94 @@ async function wxLogin(code) { ... }
 - `.env` 文件必须在 `.gitignore` 中
 - 提供 `.env.example` 作为模板（值留空）
 - 所有需要登录的接口必须经过 `authMiddleware` 校验 token
-- B端管理接口必须校验管理员角色，防止 C 端用户越权调用
+- B 端管理接口在 `admin.jinxinhua.cn` 域名下提供，须经过 `authMiddleware` + `adminMiddleware`（JWT 中 `role: "admin"`），防止 C 端用户 token 越权
 
 ---
 
 ## 二、后端规范（Node.js + Express）
 
+### API 域名与路由（重要）
+
+**C 端与 B 端不在 URL 里加 `/client/`、`/admin/` 前缀。** 入口 `routes/index.js` 根据 `Host` 选择路由表：
+
+| 环境 | Host | 说明 |
+|------|------|------|
+| 生产 C 端 | `api.jinxinhua.cn` | 小程序、C 端请求 |
+| 生产 B 端 | `admin.jinxinhua.cn` | 管理后台网页 |
+| 本地开发 | 见下「本地调试」 | 默认 `localhost` 走 **C 端** 路由 |
+
+对外路径统一以 `/api` 为前缀（`app.js` 挂载）。**同一路径在不同 Host 下可能对应不同 handler**，编写文档与前端请求时必须先写清域名。
+
+**C 端常用接口（Host = `api.jinxinhua.cn`）**
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/auth/wx-login` | 微信 code 换 JWT |
+| GET | `/api/auth/me` | 当前用户（需 Bearer） |
+| GET | `/api/products` | 商品列表（C 端） |
+| * | `/api/cart`、`/api/orders` | 购物车、订单等 |
+
+**B 端常用接口（Host = `admin.jinxinhua.cn`）**
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/auth/login` | 管理员账号密码登录 |
+| GET | `/api/auth/me` | 当前管理员（需 Bearer + admin 角色） |
+| GET/POST/PUT/DELETE | `/api/products` | 商品管理（含分类子路由） |
+| * | `/api/skus`、`/api/orders`、`/api/export` | SKU、订单、导出等 |
+
+> ❌ 错误写法：`GET /api/admin/products`、`POST /api/client/auth/wx-login`（生产环境不存在此类 URL）  
+> ✅ 正确写法：`GET https://admin.jinxinhua.cn/api/products`、`POST https://api.jinxinhua.cn/api/auth/wx-login`
+
+**本地调试 B 端接口（任选其一）**
+
+1. **hosts**：`127.0.0.1 admin.jinxinhua.cn`，浏览器 / 前端 baseURL 使用 `http://admin.jinxinhua.cn:3000`
+2. **Vite 代理**：`target` 指向后端，并设置 `headers: { Host: 'admin.jinxinhua.cn' }`
+3. **curl**：`-H "Host: admin.jinxinhua.cn"`
+
+`.env` 中可配置 `ADMIN_USERNAME` / `ADMIN_PASSWORD`（无 `admins` 表时的开发账号）；须配置 `JWT_SECRET`。
+
 ### 目录结构
+
+代码按 C/B **分文件夹** 便于维护，**不等于** URL 前缀：
+
 ```
-server/
-├── index.js            # 入口文件
-├── .env                # 环境变量（不提交 Git）
-├── .env.example        # 环境变量模板
+backend/src/
+├── index.js                 # 进程入口
+├── app.js                   # Express，挂载 /api
 ├── config/
-│   └── db.js           # 数据库连接池
+│   ├── database.js          # MySQL 连接池
+│   ├── redis.js
+│   └── env.js
 ├── constants/
-│   └── errorCode.js    # 统一错误码
-├── middlewares/
-│   ├── auth.js         # JWT 鉴权中间件
-│   └── errorHandler.js # 全局错误处理
-├── routes/             # 路由定义（只做路由分发）
-│   ├── user.js
-│   ├── product.js
-│   ├── order.js
-│   └── admin.js
-├── controllers/        # 业务逻辑
-│   ├── userController.js
-│   ├── productController.js
-│   ├── orderController.js
-│   └── adminController.js
-└── models/             # 数据库操作（SQL 在这里写）
-    ├── userModel.js
-    ├── productModel.js
-    └── orderModel.js
+│   ├── errorCode.js
+│   └── orderStatus.js
+├── middleware/
+│   ├── auth.middleware.js   # JWT 校验
+│   ├── admin.middleware.js  # B 端 role === admin
+│   └── errorHandler.js
+├── routes/
+│   ├── index.js             # 按 Host 分流到 client / admin 路由表
+│   ├── health.routes.js
+│   ├── client/              # 仅 C 端 Host 命中
+│   │   ├── auth.routes.js
+│   │   ├── product.routes.js
+│   │   ├── cart.routes.js
+│   │   └── order.routes.js
+│   └── admin/               # 仅 B 端 Host 命中
+│       ├── index.js
+│       ├── auth.routes.js
+│       ├── product.routes.js
+│       ├── order.routes.js
+│       └── export.routes.js
+├── controllers/
+│   ├── client/
+│   └── admin/
+├── models/                  # C/B 共用，SQL 只写一份
+└── services/                # 微信、支付等外部调用
 ```
+
+Nginx 将 `api.jinxinhua.cn` 与 `admin.jinxinhua.cn` 均反代到同一 Node 端口，并**保留原始 Host**（见 `deploy/nginx/`）。
 
 ### 数据库操作
 - 使用 `mysql2/promise` 的连接池，禁止每次请求新建连接
@@ -146,13 +201,17 @@ miniapp/
 - 页面跳转时携带必要参数，避免重复请求
 - 购物车数量变动实时更新，不需要整页刷新
 
+### API 基址
+- 生产：`https://api.jinxinhua.cn`（仅 C 端接口，不要请求 B 端路径）
+- 开发：在 `utils/request.js` 中配置，须保证请求 Host 为 `api.jinxinhua.cn`（或团队约定的 C 端开发域名）
+
 ### 登录流程
 ```
 用户进入小程序
   → 检查本地 token 是否存在且有效
   → 无效则调用 wx.login() 获取 code
-  → 发送 code 到后端 /api/user/login
-  → 后端返回 token，存入 Pinia + 本地缓存
+  → POST https://api.jinxinhua.cn/api/auth/wx-login  Body: { code }
+  → 后端返回 { code:0, data: { token, expiresIn } }，存入 Pinia + 本地缓存
 ```
 
 ---
@@ -203,7 +262,6 @@ admin/
 │       └── request.js          # axios 封装（拦截器、token 注入、错误弹窗）
 ```
 
-<<<<<<< HEAD
 ### 4.2 设计规范约束（DESIGN.md）
 
 **这是 B端前端最重要的约束，必须严格遵守：**
@@ -240,9 +298,11 @@ admin/
 
 ### 4.4 路由与权限
 
+> 以下为 **浏览器前端路由**（React Router），与后端 API 的 Host 分流无关。前端页面可用 `/products`、`/orders` 等路径；勿与 `https://admin.jinxinhua.cn/api/...` 混淆。
+
 ```jsx
 // 路由结构（react-router-dom v6）
-// 所有 /admin/* 路由都包裹在 <AuthGuard> 内
+// 后台业务页面包裹在 <AuthGuard> 内
 // 未登录访问任意后台页面 → 自动跳转 /login
 
 const routes = [
@@ -270,20 +330,27 @@ const routes = [
 
 ### 4.5 请求封装规范
 
+**API 基址（必遵）**
+- 生产：`https://admin.jinxinhua.cn`（所有管理接口均在此域名下，路径为 `/api/...`，**无** `/api/admin/` 前缀）
+- 开发：`utils/request.js` 的 `baseURL` 指向本地后端，并通过 Vite 代理或 hosts 使 Host 为 `admin.jinxinhua.cn`
+
 ```js
 // utils/request.js 行为约定：
-// 1. 自动在 header 中附加 Authorization: Bearer {token}
-// 2. 响应拦截：code !== 0 时统一弹出错误提示（Ant Design message.error）
-// 3. 401 响应：清除 authStore 中的 token，跳转 /login
-// 4. 网络错误：弹出"网络异常，请稍后重试"提示
+// 1. baseURL 指向 admin 域名（见上），路径示例：POST /api/auth/login、GET /api/products
+// 2. 自动在 header 中附加 Authorization: Bearer {token}
+// 3. 响应拦截：code !== 0 时统一弹出错误提示（Ant Design message.error）
+// 4. 401 响应：清除 authStore 中的 token，跳转 /login
+// 5. 网络错误：弹出"网络异常，请稍后重试"提示
 
 // services/ 目录按模块拆分，页面组件不直接调用 request，只调用 services
-// ✅ 正确
+// ✅ 正确（相对 baseURL，不要写 /api/admin/）
 import { getProductList } from '@/services/product';
+// 内部：request.get('/api/products')
 
-// ❌ 禁止在页面里直接用 axios
+// ❌ 禁止
 import axios from 'axios';
-axios.get('/api/products');
+axios.get('https://api.jinxinhua.cn/api/products');  // 错域名，会命中 C 端路由
+axios.get('/api/admin/products');                     // 错误路径，生产不存在
 ```
 
 ### 4.6 各页面核心功能说明
@@ -340,15 +407,6 @@ axios.get('/api/products');
    - [ ] 表单是否有必填校验
    - [ ] 危险操作（删除/上下架）是否有二次确认
 ```
-=======
-### B端开发原则
-- B端以功能完整为目标，不过度追求 UI 精美，不过度设计
-- 列表页统一使用 Ant Design `<Table>` 组件，支持分页
-- 表单统一使用 Ant Design `<Form>` 组件，含必填校验
-- 数据导出使用 `xlsx` 库生成 Excel 文件，在前端直接下载
-- 每次只实现一个独立模块
-- 代码风格保持与现有项目一致
->>>>>>> d41f3643797ad2e5760af10a99ae9198cdf3972c
 
 ---
 
@@ -591,7 +649,8 @@ dist/
 
 **B端前端标准 Prompt 模板：**
 > "请根据项目根目录的 DESIGN.md 设计规范，帮我实现产品管理的列表页。
->  接口：GET /api/admin/products，返回字段：[粘贴字段]
+>  API 基址：https://admin.jinxinhua.cn（Host 分流，URL 无 /admin/ 前缀）
+>  接口：GET /api/products，Header：Authorization: Bearer {token}，返回字段：[粘贴字段]
 >  功能：搜索、状态筛选、分页表格、上下架操作（需二次确认）
 >  使用 Ant Design Table，样式严格遵守 DESIGN.md，不得硬编码颜色"
 
@@ -606,9 +665,11 @@ dist/
 
 **后端专项检查：**
 - [ ] 是否有 SQL 拼接（安全问题）
-- [ ] 接口是否加了 authMiddleware
+- [ ] 接口是否加了 authMiddleware；B 端业务是否加 adminMiddleware
+- [ ] 文档与前端是否写对 **Host + 路径**（禁止写成 `/api/admin/...` 或 `/api/client/...` 作为对外 URL）
 
 **B端前端专项检查：**
+- [ ] 请求是否发往 **admin.jinxinhua.cn**（或开发代理等价的 Host），路径为 `/api/...` 而非 `/api/admin/...`
 - [ ] 颜色/间距是否全部来自 DESIGN.md token
 - [ ] loading 状态是否处理
 - [ ] 空数据（Empty）状态是否处理
