@@ -1,5 +1,5 @@
 /**
- * Ant Design theme mapped from DESIGN.md tokens.
+ * Ant Design theme mapped from frontend/react/DESIGN.md tokens.
  */
 export const antdTheme = {
   token: {

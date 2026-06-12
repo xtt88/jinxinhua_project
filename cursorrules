@@ -223,8 +223,8 @@ miniapp/
 ### 4.1 目录结构
 
 ```
-admin/
-├── DESIGN.md               # ⚠️ 设计系统规范（由 Stitch 导出，禁止手动随意修改）
+frontend/react/
+├── DESIGN.md               # ⚠️ B端设计系统规范（由 Stitch 导出，禁止手动随意修改）
 ├── src/
 │   ├── pages/
 │   │   ├── Login/              # 登录页 /login
@@ -266,15 +266,15 @@ admin/
 
 **这是 B端前端最重要的约束，必须严格遵守：**
 
-- 项目根目录存在 `DESIGN.md` 文件，由 Google Stitch 导出，定义了完整的设计系统（色板 token、字体、间距、组件规范）
-- **禁止使用任意硬编码颜色值**（如 `#1890ff`、`color: red`）。所有颜色必须来自 `DESIGN.md` 中定义的 token 或 Ant Design 的主题变量
-- **禁止自行发明字体大小、间距数值**。所有 spacing、font-size 必须使用 `DESIGN.md` 中定义的设计 token
-- 如果某个样式场景在 `DESIGN.md` 中没有定义，**先暂停，询问而不是猜测**
-- 每次写新页面或组件前，先重新阅读 `DESIGN.md` 中的相关组件规范
+- `frontend/react/DESIGN.md` 由 Google Stitch 导出，定义了 B 端完整设计系统（色板 token、字体、间距、组件规范）
+- **禁止使用任意硬编码颜色值**（如 `#1890ff`、`color: red`）。所有颜色必须来自 `frontend/react/DESIGN.md` 中定义的 token 或 Ant Design 的主题变量
+- **禁止自行发明字体大小、间距数值**。所有 spacing、font-size 必须使用 `frontend/react/DESIGN.md` 中定义的设计 token
+- 如果某个样式场景在 `frontend/react/DESIGN.md` 中没有定义，**先暂停，询问而不是猜测**
+- 每次写新页面或组件前，先重新阅读 `frontend/react/DESIGN.md` 中的相关组件规范
 
 ```jsx
 // ✅ 正确：使用设计 token
-<Button type="primary">提交</Button>  // Ant Design 主题色，来自 DESIGN.md 配置
+<Button type="primary">提交</Button>  // Ant Design 主题色，来自 frontend/react/DESIGN.md 配置
 
 // ❌ 禁止：硬编码颜色
 <Button style={{ backgroundColor: '#1890ff' }}>提交</Button>
@@ -284,7 +284,7 @@ admin/
 
 **功能优先，样式遵守设计规范：**
 - B端目标是功能完整、操作清晰，不追求过度动效
-- 所有样式必须通过 `DESIGN.md` 中的设计 token 实现，禁止"差不多就行"的随意写法
+- 所有样式必须通过 `frontend/react/DESIGN.md` 中的设计 token 实现，禁止"差不多就行"的随意写法
 
 **统一组件规范：**
 - 列表页统一使用 Ant Design `<Table>` 组件，必须支持分页（`pagination` prop）
@@ -347,7 +347,7 @@ const routes = [
 import { getProductList } from '@/services/product';
 // 内部：request.get('/api/products')
 
-// ❌ 禁止
+// ❌ 禁止在页面里直接用 axios
 import axios from 'axios';
 axios.get('https://api.jinxinhua.cn/api/products');  // 错域名，会命中 C 端路由
 axios.get('/api/admin/products');                     // 错误路径，生产不存在
@@ -389,18 +389,18 @@ axios.get('/api/admin/products');                     // 错误路径，生产�
 
 ```
 1. 在 Stitch 中生成该页面的 UI 设计稿
-   → 检查设计稿是否与 DESIGN.md 中的设计系统一致
-   → 如有调整，重新导出 DESIGN.md 并覆盖项目根目录的文件
+   → 检查设计稿是否与 frontend/react/DESIGN.md 中的设计系统一致
+   → 如有调整，重新导出 DESIGN.md 并覆盖 frontend/react/DESIGN.md
 
 2. 给 Cursor 的 prompt 模板：
-   "请根据 DESIGN.md 中的设计规范，帮我实现 [页面名称] 页面。
+   "请根据 frontend/react/DESIGN.md 中的设计规范，帮我实现 [页面名称] 页面。
     接口定义：[粘贴相关 API 文档或字段说明]
     功能要求：[列出具体功能点]
     使用组件：Ant Design <Table>/<Form>/<Modal> 等
-    样式要求：严格遵守 DESIGN.md，不得硬编码颜色或间距"
+    样式要求：严格遵守 frontend/react/DESIGN.md，不得硬编码颜色或间距"
 
 3. 代码生成后检查清单：
-   - [ ] 颜色是否全部来自 DESIGN.md token 或 Ant Design 主题变量
+   - [ ] 颜色是否全部来自 frontend/react/DESIGN.md token 或 Ant Design 主题变量
    - [ ] 是否有硬编码的 px 间距值（应来自 token）
    - [ ] loading 状态是否处理
    - [ ] 空数据状态是否处理
@@ -648,11 +648,11 @@ dist/
 3. 明确说明用什么技术栈
 
 **B端前端标准 Prompt 模板：**
-> "请根据项目根目录的 DESIGN.md 设计规范，帮我实现产品管理的列表页。
+> "请根据 frontend/react/DESIGN.md 设计规范，帮我实现产品管理的列表页。
 >  API 基址：https://admin.jinxinhua.cn（Host 分流，URL 无 /admin/ 前缀）
 >  接口：GET /api/products，Header：Authorization: Bearer {token}，返回字段：[粘贴字段]
 >  功能：搜索、状态筛选、分页表格、上下架操作（需二次确认）
->  使用 Ant Design Table，样式严格遵守 DESIGN.md，不得硬编码颜色"
+>  使用 Ant Design Table，样式严格遵守 frontend/react/DESIGN.md，不得硬编码颜色"
 
 **后端标准 Prompt 模板：**
 > "基于以下 orders 表结构 [粘贴SQL]，帮我写一个 Node.js 的 orderModel.js，包含：创建订单、根据ID查询订单、更新订单状态三个函数，使用 mysql2/promise 连接池"
@@ -670,7 +670,7 @@ dist/
 
 **B端前端专项检查：**
 - [ ] 请求是否发往 **admin.jinxinhua.cn**（或开发代理等价的 Host），路径为 `/api/...` 而非 `/api/admin/...`
-- [ ] 颜色/间距是否全部来自 DESIGN.md token
+- [ ] 颜色/间距是否全部来自 frontend/react/DESIGN.md token
 - [ ] loading 状态是否处理
 - [ ] 空数据（Empty）状态是否处理
 - [ ] 危险操作是否有二次确认（Popconfirm）
