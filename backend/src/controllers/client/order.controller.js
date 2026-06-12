@@ -96,7 +96,8 @@ async function createOrder(req, res, next) {
         product_id: productId,
         product_snap: {
           id: product.id,
-          name: product.name,
+          brand_name: product.brand_name,
+          product_name: product.product_name,
           min_price: product.min_price,
           main_images: product.main_images,
         },

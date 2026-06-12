@@ -1,8 +1,9 @@
+const crypto = require("crypto");
 const { getPool } = require("../config/database");
 
-const SKU_COLUMNS = `id, product_id, attributes, price, stock, sku_code, is_default, status`;
+const SKU_COLUMNS = `id, product_id, attributes, price, stock, sku_code, images, is_default, status`;
 
-function parseAttributes(value) {
+function parseJsonObject(value) {
   if (value == null) {
     return {};
   }
@@ -22,14 +23,88 @@ function parseAttributes(value) {
   return {};
 }
 
+function parseJsonArray(value) {
+  if (value == null) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function parseAttributes(value) {
+  return parseJsonObject(value);
+}
+
+function parseImages(value) {
+  return parseJsonArray(value);
+}
+
 function formatSkuRow(row) {
   if (!row) {
     return null;
   }
+  const { attributes_hash, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     attributes: parseAttributes(row.attributes),
+    images: parseImages(row.images),
   };
+}
+
+function computeAttributesHash(attributeKeys, attributes) {
+  const joined = attributeKeys.map((key) => String(attributes[key])).join("|");
+  return crypto.createHash("sha256").update(joined).digest("hex");
+}
+
+function validateAttributesAgainstKeys(attributeKeys, attributes) {
+  const keys = Array.isArray(attributeKeys) ? attributeKeys : [];
+
+  if (
+    attributes === undefined ||
+    attributes === null ||
+    typeof attributes !== "object" ||
+    Array.isArray(attributes)
+  ) {
+    return { ok: false, message: "attributes 必须为 JSON 对象" };
+  }
+
+  const actualKeys = Object.keys(attributes);
+  const expectedSet = new Set(keys);
+  const actualSet = new Set(actualKeys);
+
+  const missing = keys.filter((key) => !actualSet.has(key));
+  const extra = actualKeys.filter((key) => !expectedSet.has(key));
+  const emptyValues = keys.filter((key) => {
+    const value = attributes[key];
+    return value === undefined || value === null || String(value).trim() === "";
+  });
+
+  const problems = [];
+  if (missing.length > 0) {
+    problems.push(`缺少规格: ${missing.join(", ")}`);
+  }
+  if (extra.length > 0) {
+    problems.push(`多余规格: ${extra.join(", ")}`);
+  }
+  if (emptyValues.length > 0) {
+    problems.push(`规格值不能为空: ${emptyValues.join(", ")}`);
+  }
+
+  if (problems.length > 0) {
+    return { ok: false, message: problems.join("；") };
+  }
+
+  return { ok: true, value: attributes };
 }
 
 async function syncMinPrice(productId, conn) {
@@ -68,6 +143,15 @@ async function findByProductId(productId) {
   return rows.map(formatSkuRow);
 }
 
+async function findActiveByProductId(productId) {
+  const pool = getPool();
+  const [rows] = await pool.query(
+    `SELECT ${SKU_COLUMNS} FROM skus WHERE product_id = ? AND status = 1 ORDER BY id ASC`,
+    [productId]
+  );
+  return rows.map(formatSkuRow);
+}
+
 async function findById(id) {
   const pool = getPool();
   const [rows] = await pool.query(
@@ -84,6 +168,43 @@ async function countByProductId(productId) {
     [productId]
   );
   return Number(rows[0].cnt);
+}
+
+async function create(data) {
+  const pool = getPool();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const attributesJson = JSON.stringify(data.attributes || {});
+    const imagesJson = JSON.stringify(data.images || []);
+    const [result] = await conn.query(
+      `INSERT INTO skus
+         (product_id, attributes, attributes_hash, price, stock, sku_code, images, is_default, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.product_id,
+        attributesJson,
+        data.attributes_hash,
+        data.price,
+        data.stock,
+        data.sku_code ?? null,
+        imagesJson,
+        data.is_default ?? 0,
+        data.status ?? 1,
+      ]
+    );
+
+    await syncMinPrice(data.product_id, conn);
+    await conn.commit();
+
+    return findById(result.insertId);
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 async function batchCreate(productId, skusList) {
@@ -151,14 +272,12 @@ async function updateById(id, data) {
       await clearDefaultForProduct(existing.product_id, id, conn);
     }
 
-    const attributesJson = JSON.stringify(data.attributes || {});
     await conn.query(
       `UPDATE skus
-       SET attributes = ?, price = ?, stock = ?, sku_code = ?,
+       SET price = ?, stock = ?, sku_code = ?,
            is_default = ?, status = ?
        WHERE id = ?`,
       [
-        attributesJson,
         data.price,
         data.stock,
         data.sku_code ?? null,
@@ -222,10 +341,15 @@ async function deleteById(id) {
 
 module.exports = {
   findByProductId,
+  findActiveByProductId,
   findById,
   countByProductId,
+  create,
   batchCreate,
   updateById,
   deleteById,
   parseAttributes,
+  parseImages,
+  computeAttributesHash,
+  validateAttributesAgainstKeys,
 };

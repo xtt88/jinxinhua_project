@@ -6,6 +6,7 @@ const adminProductRoutes = require("./product.routes");
 const adminSkuRoutes = require("./sku.routes");
 const adminOrderRoutes = require("./order.routes");
 const adminExportRoutes = require("./export.routes");
+const uploadRoutes = require("../upload.routes");
 const adminAuthController = require("../../controllers/admin/auth.controller");
 
 const router = Router();
@@ -20,5 +21,6 @@ router.use("/products", adminProductRoutes);
 router.use("/skus", adminSkuRoutes);
 router.use("/orders", adminOrderRoutes);
 router.use("/export", adminExportRoutes);
+router.use("/upload", uploadRoutes);
 
 module.exports = router;

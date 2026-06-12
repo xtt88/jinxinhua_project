@@ -1,0 +1,186 @@
+.panel {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-md);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.toolbarLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.searchInput {
+  width: 300px;
+}
+
+.thumbnail {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--rounded-default);
+  object-fit: cover;
+  display: block;
+}
+
+.thumbnailPlaceholder {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--rounded-default);
+  background: var(--color-surface-container);
+}
+
+.productName {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  font-weight: var(--font-headline-sm-weight);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.productName:hover {
+  color: var(--color-primary-container);
+}
+
+.productLink {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  font-weight: var(--font-body-md-weight);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-primary-container);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.productLink:hover {
+  color: var(--color-primary);
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--spacing-sm);
+  border-radius: var(--rounded-sm);
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+}
+
+.statusActive {
+  background: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface-container-lowest));
+  color: var(--color-secondary);
+}
+
+.statusPending {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.statusDelisted {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface-container-lowest));
+  color: var(--color-error);
+}
+
+.inventoryCell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.inventoryDot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rounded-full);
+}
+
+.dotNormal {
+  background: var(--color-secondary);
+}
+
+.dotLow {
+  background: var(--color-tertiary-container);
+}
+
+.dotOut {
+  background: var(--color-error);
+}
+
+.actionBtn {
+  color: var(--color-on-surface-variant);
+}
+
+.actionBtn:hover {
+  color: var(--color-primary-container) !important;
+  background: var(--color-surface-container-low) !important;
+}
+
+.tableWrapper :global(.ant-table-thead > tr > th) {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container-lowest);
+}
+
+.tableWrapper :global(.ant-table-tbody > tr > td) {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.tableWrapper :global(.ant-table-tbody > tr:hover > td) {
+  background: var(--color-surface-container-low);
+}
+
+.skuCode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--font-body-md-size);
+  font-weight: var(--font-headline-sm-weight);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-primary-container);
+}
+
+.attributeTags {
+  max-width: 100%;
+}
+
+.defaultNo {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.exportBtn {
+  color: var(--color-on-surface-variant);
+}
+
+.exportBtn:hover {
+  color: var(--color-on-surface) !important;
+  background: var(--color-surface-container-low) !important;
+}

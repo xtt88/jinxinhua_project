@@ -8,7 +8,7 @@ async function findByUserId(userId) {
   const pool = getPool();
   const [rows] = await pool.query(
     `SELECT c.id, c.user_id, c.product_id, c.quantity, c.created_at, c.updated_at,
-            p.name AS product_name, p.min_price, p.main_images, p.status AS product_status
+            p.brand_name, p.product_name, p.min_price, p.main_images, p.status AS product_status
      FROM cart_items c
      INNER JOIN products p ON p.id = c.product_id
      WHERE c.user_id = ?

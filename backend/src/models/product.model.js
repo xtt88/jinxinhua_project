@@ -1,6 +1,6 @@
 const { getPool } = require("../config/database");
 
-function parseMainImages(value) {
+function parseJsonArray(value) {
   if (value == null) {
     return [];
   }
@@ -18,6 +18,14 @@ function parseMainImages(value) {
   return [];
 }
 
+function parseMainImages(value) {
+  return parseJsonArray(value);
+}
+
+function parseAttributeKeys(value) {
+  return parseJsonArray(value);
+}
+
 function formatProductRow(row) {
   if (!row) {
     return null;
@@ -25,6 +33,7 @@ function formatProductRow(row) {
   return {
     ...row,
     main_images: parseMainImages(row.main_images),
+    attribute_keys: parseAttributeKeys(row.attribute_keys),
   };
 }
 
@@ -47,8 +56,8 @@ function buildListWhere(query) {
     const escaped = String(keyword)
       .trim()
       .replace(/[%_\\]/g, "\\$&");
-    conditions.push("name LIKE ?");
-    params.push(`%${escaped}%`);
+    conditions.push("(brand_name LIKE ? OR product_name LIKE ?)");
+    params.push(`%${escaped}%`, `%${escaped}%`);
   }
 
   const whereClause =
@@ -72,8 +81,8 @@ async function findList(query) {
   const total = Number(countRows[0].total);
 
   const [rows] = await pool.query(
-    `SELECT id, category_id, name, description, min_price, sales_count,
-            main_images, status, created_at, updated_at
+    `SELECT id, category_id, brand_name, product_name, description, min_price, sales_count,
+            main_images, attribute_keys, status, created_at, updated_at
      FROM products ${whereClause}
      ORDER BY id DESC
      LIMIT ? OFFSET ?`,
@@ -91,12 +100,35 @@ async function findList(query) {
 async function findById(id) {
   const pool = getPool();
   const [rows] = await pool.query(
-    `SELECT id, category_id, name, description, min_price, sales_count,
-            main_images, status, created_at, updated_at
+    `SELECT id, category_id, brand_name, product_name, description, min_price, sales_count,
+            main_images, attribute_keys, status, created_at, updated_at
      FROM products WHERE id = ? LIMIT 1`,
     [id]
   );
   return formatProductRow(rows[0] || null);
+}
+
+function formatSkusForDetail(skus) {
+  return skus.map((sku) => ({
+    id: sku.id,
+    price: sku.price,
+    stock: sku.stock,
+    images: sku.images,
+    attributes: sku.attributes,
+  }));
+}
+
+async function findDetailById(id) {
+  const product = await findById(id);
+  if (!product) {
+    return null;
+  }
+  const skuModel = require("./sku.model");
+  const skus = await skuModel.findActiveByProductId(id);
+  return {
+    ...product,
+    skus: formatSkusForDetail(skus),
+  };
 }
 
 async function findSkusByProductId(productId) {
@@ -109,13 +141,13 @@ async function create(data) {
   const mainImagesJson = JSON.stringify(data.main_images || []);
   const [result] = await pool.query(
     `INSERT INTO products
-       (category_id, name, description, min_price, main_images, status)
-     VALUES (?, ?, ?, ?, ?, 0)`,
+       (category_id, brand_name, product_name, description, min_price, main_images, status)
+     VALUES (?, ?, ?, ?, 0, ?, 0)`,
     [
       data.category_id,
-      data.name,
+      data.brand_name,
+      data.product_name,
       data.description ?? null,
-      data.min_price,
       mainImagesJson,
     ]
   );
@@ -127,13 +159,13 @@ async function updateById(id, data) {
   const mainImagesJson = JSON.stringify(data.main_images || []);
   await pool.query(
     `UPDATE products
-     SET category_id = ?, name = ?, description = ?, min_price = ?, main_images = ?
+     SET category_id = ?, brand_name = ?, product_name = ?, description = ?, main_images = ?
      WHERE id = ?`,
     [
       data.category_id,
-      data.name,
+      data.brand_name,
+      data.product_name,
       data.description ?? null,
-      data.min_price,
       mainImagesJson,
       id,
     ]
@@ -169,10 +201,12 @@ async function deleteWithSkus(id) {
 module.exports = {
   findList,
   findById,
+  findDetailById,
   findSkusByProductId,
   create,
   updateById,
   updateStatus,
   deleteWithSkus,
   parseMainImages,
+  parseAttributeKeys,
 };
