@@ -8,6 +8,8 @@ import AdminLayout from './layouts/AdminLayout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Products from './pages/Products'
+import AddProduct from './pages/Products/AddProduct'
+import ProductCategories from './pages/Products/Categories'
 import OrdersDeliver from './pages/OrdersDeliver'
 import OrdersRefunds from './pages/OrdersRefunds'
 import Customers from './pages/Customers'
@@ -40,6 +42,9 @@ export default function App() {
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="products" element={<Products />} />
+            <Route path="products/categories" element={<ProductCategories />} />
+            <Route path="products/add" element={<AddProduct />} />
+            <Route path="products/edit/:id" element={<AddProduct />} />
             <Route path="orders" element={<Navigate to="/orders/deliver" replace />} />
             <Route path="orders/deliver" element={<OrdersDeliver />} />
             <Route path="orders/refunds" element={<OrdersRefunds />} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   DeleteOutlined,
@@ -13,6 +13,7 @@ import {
   Empty,
   Input,
   Popconfirm,
+  Select,
   Space,
   Table,
   Tabs,
@@ -20,6 +21,7 @@ import {
 } from 'antd'
 import PageLayout from '../../components/PageLayout'
 import { MOCK_SKUS } from '../../services/product'
+import useCategoryStore from '../../store/categoryStore'
 import styles from './index.module.css'
 
 const MOCK_PRODUCTS = [
@@ -120,19 +122,40 @@ function getStockMeta(stock) {
 }
 
 function ProductTab({ products, onDelete, onNavigate }) {
+  const flatCategories = useCategoryStore((state) => state.flatCategories)
+
   const [search, setSearch] = useState('')
+  const [typeFilter, setTypeFilter] = useState(undefined)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
   const [currentPage, setCurrentPage] = useState(1)
 
+  const categoryOptions = useMemo(
+    () =>
+      flatCategories.map((item) => ({
+        value: item.id,
+        label: item.name,
+      })),
+    [flatCategories],
+  )
+
   const filteredProducts = useMemo(() => {
+    let result = products
     const keyword = search.trim().toLowerCase()
-    if (!keyword) return products
-    return products.filter(
+
+    if (typeFilter != null) {
+      const category = flatCategories.find((item) => item.id === typeFilter)
+      if (category) {
+        result = result.filter((item) => item.type === category.name)
+      }
+    }
+
+    if (!keyword) return result
+    return result.filter(
       (item) =>
         item.name.toLowerCase().includes(keyword) ||
         item.sku.toLowerCase().includes(keyword),
     )
-  }, [products, search])
+  }, [products, search, typeFilter, flatCategories])
 
   const paginatedProducts = useMemo(() => {
     const start = (currentPage - 1) * PAGE_SIZE
@@ -223,7 +246,7 @@ function ProductTab({ products, onDelete, onNavigate }) {
             className={styles.actionBtn}
             icon={<EditOutlined />}
             aria-label="编辑"
-            onClick={() => onNavigate(`/products/${record.id}`)}
+            onClick={() => onNavigate(`/products/edit/${record.id}`)}
           />
           <Popconfirm
             title="确定要删除该产品吗？"
@@ -261,6 +284,17 @@ function ProductTab({ products, onDelete, onNavigate }) {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
+              setCurrentPage(1)
+            }}
+          />
+          <Select
+            className={styles.typeFilter}
+            placeholder="类型"
+            allowClear
+            options={categoryOptions}
+            value={typeFilter}
+            onChange={(value) => {
+              setTypeFilter(value)
               setCurrentPage(1)
             }}
           />
@@ -512,6 +546,15 @@ export default function Products() {
   const [products, setProducts] = useState(MOCK_PRODUCTS)
   const [skus, setSkus] = useState(MOCK_SKUS)
 
+  const categoryTree = useCategoryStore((state) => state.categoryTree)
+  const loadCategories = useCategoryStore((state) => state.loadCategories)
+
+  useEffect(() => {
+    if (categoryTree.length === 0) {
+      loadCategories()
+    }
+  }, [categoryTree.length, loadCategories])
+
   const handleDeleteProduct = (id) => {
     setProducts((prev) => prev.filter((item) => item.id !== id))
   }
@@ -550,7 +593,7 @@ export default function Products() {
     <PageLayout
       title="产品管理"
       actions={
-        <Button type="primary" onClick={() => navigate('/products/new')}>
+        <Button type="primary" onClick={() => navigate('/products/add')}>
           + 添加产品
         </Button>
       }

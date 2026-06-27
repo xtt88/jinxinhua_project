@@ -1,4 +1,73 @@
+import request from '../utils/request'
+
 const SKU_PLACEHOLDER_IMAGE = 'https://placehold.co/48x48/e8e8e8/999?text=SKU'
+
+/**
+ * 获取商品分类树
+ * @returns {Promise<Array<{ id: number, parent_id: number, name: string, level: number, children?: array }>>}
+ */
+export function getCategoryTree() {
+  return request.get('/api/products/categories/tree')
+}
+
+/**
+ * 获取商品详情（含 SKU）
+ * @param {number | string} id
+ */
+export function getProductById(id) {
+  return request.get(`/api/products/${id}`)
+}
+
+/**
+ * 创建商品
+ * @param {{ category_id: number, brand_name: string, product_name: string, description?: string, main_images?: string[] }} data
+ */
+export function createProduct(data) {
+  return request.post('/api/products', data)
+}
+
+/**
+ * 更新商品基本信息
+ * @param {number} id
+ * @param {{ category_id: number, brand_name: string, product_name: string, description?: string, main_images?: string[] }} data
+ */
+export function updateProduct(id, data) {
+  return request.put(`/api/products/${id}`, data)
+}
+
+/**
+ * 更新商品上下架状态
+ * @param {number} id
+ * @param {0 | 1} status
+ */
+export function updateProductStatus(id, status) {
+  return request.patch(`/api/products/${id}/status`, { status })
+}
+
+/**
+ * 创建单个 SKU
+ * @param {{ product_id: number, price: number, stock: number, attributes: object, sku_code?: string, images?: string[] }} data
+ */
+export function createSku(data) {
+  return request.post('/api/skus', data)
+}
+
+/**
+ * 更新 SKU（不可修改规格属性）
+ * @param {number} id
+ * @param {{ price: number, stock: number, sku_code?: string, is_default?: number, status?: number }} data
+ */
+export function updateSku(id, data) {
+  return request.put(`/api/skus/${id}`, data)
+}
+
+/**
+ * 删除 SKU
+ * @param {number} id
+ */
+export function deleteSku(id) {
+  return request.delete(`/api/skus/${id}`)
+}
 
 export const MOCK_SKUS = [
   {
