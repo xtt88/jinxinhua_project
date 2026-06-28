@@ -13,6 +13,7 @@ function buildTree(rows) {
     parent_id: parent.parent_id,
     name: parent.name,
     level: parent.level,
+    attribute_schema: parent.attribute_schema ?? null,
     children: level2
       .filter((child) => child.parent_id === parent.id)
       .map((child) => ({
@@ -20,8 +21,29 @@ function buildTree(rows) {
         parent_id: child.parent_id,
         name: child.name,
         level: child.level,
+        attribute_schema: child.attribute_schema ?? null,
       })),
   }));
+}
+
+function validateAttributeSchema(attribute_schema) {
+  if (attribute_schema === undefined || attribute_schema === null) {
+    return { ok: true, value: undefined };
+  }
+  if (
+    typeof attribute_schema !== "object" ||
+    Array.isArray(attribute_schema)
+  ) {
+    return { ok: false, message: "attribute_schema 必须为 JSON 对象" };
+  }
+  if (
+    attribute_schema.keys !== undefined &&
+    (!Array.isArray(attribute_schema.keys) ||
+      !attribute_schema.keys.every((key) => typeof key === "string"))
+  ) {
+    return { ok: false, message: "attribute_schema.keys 必须为字符串数组" };
+  }
+  return { ok: true, value: attribute_schema };
 }
 
 function validateMainImages(main_images) {
@@ -150,7 +172,7 @@ async function getCategoryTree(req, res, next) {
 
 async function createCategory(req, res, next) {
   try {
-    const { name, parent_id, level } = req.body;
+    const { name, parent_id, level, attribute_schema } = req.body;
 
     if (!name || typeof name !== "string" || !name.trim()) {
       return fail(res, { code: ErrorCode.CATEGORY_NAME_EMPTY, msg: "分类名称不能为空" });
@@ -179,10 +201,16 @@ async function createCategory(req, res, next) {
       }
     }
 
+    const schemaResult = validateAttributeSchema(attribute_schema);
+    if (!schemaResult.ok) {
+      return fail(res, { code: ErrorCode.PARAM_INVALID, msg: schemaResult.message });
+    }
+
     const created = await categoryModel.create({
       name: name.trim(),
       parent_id: levelNum === 1 ? 0 : parentId,
       level: levelNum,
+      attribute_schema: schemaResult.value,
     });
     success(res, created);
   } catch (err) {
@@ -197,7 +225,7 @@ async function updateCategory(req, res, next) {
       return fail(res, { code: ErrorCode.CATEGORY_ID_INVALID, msg: "无效的分类 id" });
     }
 
-    const { name } = req.body;
+    const { name, attribute_schema } = req.body;
     if (!name || typeof name !== "string" || !name.trim()) {
       return fail(res, { code: ErrorCode.CATEGORY_NAME_EMPTY, msg: "分类名称不能为空" });
     }
@@ -207,7 +235,16 @@ async function updateCategory(req, res, next) {
       return fail(res, { code: ErrorCode.CATEGORY_NOT_FOUND, msg: "分类不存在", httpStatus: 404 });
     }
 
-    const updated = await categoryModel.updateName(id, name.trim());
+    const updateData = { name: name.trim() };
+    if (Object.prototype.hasOwnProperty.call(req.body, "attribute_schema")) {
+      const schemaResult = validateAttributeSchema(attribute_schema);
+      if (!schemaResult.ok) {
+        return fail(res, { code: ErrorCode.PARAM_INVALID, msg: schemaResult.message });
+      }
+      updateData.attribute_schema = schemaResult.value ?? null;
+    }
+
+    const updated = await categoryModel.update(id, updateData);
     success(res, updated);
   } catch (err) {
     next(err);
