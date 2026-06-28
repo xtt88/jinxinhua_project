@@ -139,16 +139,18 @@ async function findSkusByProductId(productId) {
 async function create(data) {
   const pool = getPool();
   const mainImagesJson = JSON.stringify(data.main_images || []);
+  const attributeKeysJson = JSON.stringify(data.attribute_keys || []);
   const [result] = await pool.query(
     `INSERT INTO products
-       (category_id, brand_name, product_name, description, min_price, main_images, status)
-     VALUES (?, ?, ?, ?, 0, ?, 0)`,
+       (category_id, brand_name, product_name, description, min_price, main_images, attribute_keys, status)
+     VALUES (?, ?, ?, ?, 0, ?, ?, 0)`,
     [
       data.category_id,
       data.brand_name,
       data.product_name,
       data.description ?? null,
       mainImagesJson,
+      attributeKeysJson,
     ]
   );
   return findById(result.insertId);
@@ -179,6 +181,28 @@ async function updateStatus(id, status) {
   return findById(id);
 }
 
+async function mergeAttributeKeys(productId, newKeys, conn) {
+  const db = conn || getPool();
+  const [rows] = await db.query(
+    "SELECT attribute_keys FROM products WHERE id = ? LIMIT 1",
+    [productId]
+  );
+  if (!rows[0]) {
+    return null;
+  }
+
+  const existing = parseAttributeKeys(rows[0].attribute_keys);
+  const incoming = Array.isArray(newKeys) ? newKeys : [];
+  const merged = [...new Set([...existing, ...incoming])];
+
+  await db.query("UPDATE products SET attribute_keys = ? WHERE id = ?", [
+    JSON.stringify(merged),
+    productId,
+  ]);
+
+  return merged;
+}
+
 async function deleteWithSkus(id) {
   const pool = getPool();
   const conn = await pool.getConnection();
@@ -206,6 +230,7 @@ module.exports = {
   create,
   updateById,
   updateStatus,
+  mergeAttributeKeys,
   deleteWithSkus,
   parseMainImages,
   parseAttributeKeys,
