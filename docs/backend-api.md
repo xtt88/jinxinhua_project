@@ -3,7 +3,7 @@
 > 扫描范围：`backend/src` 全部路由与 Controller  
 > 全局前缀：`/api`（见 `app.js`）  
 > 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）  
-> 文档生成日期：2026-06-04
+> 文档更新日期：2026-06-28（categories / products / skus 字段与业务规则）
 
 | 端 | 域名 / 标识 | 说明 |
 |---|---|---|
@@ -74,6 +74,19 @@
 | 5 | 退款中 |
 | 6 | 已退款 |
 
+### 1.4 规格相关字段（categories / products / skus）
+
+三类对象通过「分类规格模板 → 商品规格维度 → SKU 规格值」串联：
+
+| 层级 | 表 / 对象 | 字段 | 说明 |
+|---|---|---|---|
+| 分类 | `categories` | `attribute_schema` | 规格模板，JSON，格式 `{ "keys": ["克重", "规格"] }`；**仅二级分类可设置**，一级恒为 `null` |
+| 商品 | `products` | `attribute_keys` | 该商品实际使用的规格维度名称数组；创建商品时从分类 `attribute_schema.keys` 预填；创建 SKU 时与传入 `attributes` 的 key 取并集回写 |
+| SKU | `skus` | `attributes` | 规格键值对 JSON，如 `{ "克重": "80G", "规格": "A4" }` |
+| SKU | `skus` | `attributes_hash` | 按 `attributes` 全部 key 字母序拼接 value（`\|` 分隔）后 SHA256；库内字段，**接口不返回**；用于 `(product_id, attributes_hash)` 唯一约束 |
+
+**`POST /api/skus` 校验依据分类模板，而非商品 `attribute_keys`：** 通过 `product_id` → 商品 `category_id` → 分类 `attribute_schema.keys` 判断是否必填；允许传入模板外的扩展属性。
+
 ---
 
 ## 二、C 端业务接口（15）
@@ -128,6 +141,7 @@
 | `parent_id` | number | 父分类 ID；一级为 `0`，二级为对应一级分类 ID（对应表 `categories.parent_id`，int，默认 `0`） |
 | `name` | string | 分类名（对应表 `categories.name`，varchar(50)） |
 | `level` | number | 1=一级，2=二级（对应表 `categories.level`，tinyint，默认 `1`） |
+| `attribute_schema` | object \| null | 规格模板（对应表 `categories.attribute_schema`，json）；一级为 `null`，二级可能有 `{ "keys": string[] }` |
 | `children` | array | 子分类（仅一级节点有；**接口组装字段，非数据库列**） |
 
 **归属：** `controllers/client/product.controller.js` → `getCategoryTree`
@@ -167,7 +181,7 @@
 | `min_price` | number | 最低价（分） |
 | `sales_count` | number | 销量 |
 | `main_images` | string[] | 主图 URL 数组 |
-| `attribute_keys` | string[] | 规格维度名称数组，如 `["版本", "机身颜色", "存储容量"]` |
+| `attribute_keys` | string[] | 规格维度名称数组（来自分类模板 + SKU 创建时的并集），如 `["克重", "规格", "颜色"]` |
 | `status` | number | 0=下架，1=上架 |
 | `created_at` | string | 创建时间 |
 | `updated_at` | string | 更新时间 |
@@ -186,18 +200,17 @@
 
 **出参 `data`：** Product + `skus: Sku[]`
 
-**Sku 核心字段：**
+**Sku 核心字段（详情内嵌 `skus` 数组）：**
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | number | SKU ID |
-| `product_id` | number | 商品 ID |
-| `attributes` | object | 规格属性 JSON |
 | `price` | number | 价格（分） |
 | `stock` | number | 库存 |
-| `sku_code` | string \| null | SKU 编码 |
-| `is_default` | number | 0/1 是否默认 |
-| `status` | number | 0/1 启用状态 |
+| `images` | string[] | SKU 图片 URL 数组 |
+| `attributes` | object | 规格键值对 JSON |
+
+> C 端详情接口不返回 `product_id`、`sku_code`、`is_default`、`status`、`attributes_hash`。
 
 **归属：** `controllers/client/product.controller.js` → `getDetail`
 
@@ -476,7 +489,7 @@
 
 ### 3.2 分类模块
 
-**`categories` 表结构（共 4 列）：**
+**`categories` 表结构（共 5 列）：**
 
 | 字段 | 类型 | 非空 | 默认 | 说明 |
 |---|---|---|---|---|
@@ -484,12 +497,17 @@
 | `parent_id` | int | 否 | `0` | 父分类 ID；一级为 `0`，二级为一级分类 `id` |
 | `name` | varchar(50) | 是 | — | 分类名称 |
 | `level` | tinyint | 是 | `1` | 1=一级，2=二级 |
+| `attribute_schema` | json | 否 | `null` | 规格模板，格式 `{ "keys": string[] }`；**仅二级分类使用** |
 
 > 分类仅支持 **两级**（一级 + 二级），无 `created_at`、`sort` 等扩展字段。
 
+> **规格模板规则：** `attribute_schema` 仅允许在**二级分类**（`level=2`）上设置。一级分类创建/更新时若 body 含 `attribute_schema` 字段，返回 **400**：`一级分类不支持设置规格模板`。
+
 #### GET `/api/products/categories/tree`
 
-分类树（结构同 C 端）。
+分类树（结构同 C 端，含 `attribute_schema`）。
+
+**出参 `data`：** `CategoryTreeNode[]`（见 §1.4、C 端分类树字段说明）
 
 **归属：** `controllers/admin/product.controller.js` → `getCategoryTree`
 
@@ -504,8 +522,15 @@
 | Body | `name` | string | 是 | 分类名，≤50 字符 |
 | Body | `level` | number | 是 | 1=一级，2=二级 |
 | Body | `parent_id` | number | 是 | 一级填 `0`；二级填有效一级分类 ID（写入表 `parent_id` 列） |
+| Body | `attribute_schema` | object | 否 | 规格模板，**仅 `level=2` 时可传**；格式 `{ "keys": ["克重", "规格"] }`，`keys` 为字符串数组 |
 
-**出参 `data`：** 新建分类对象，字段同表列：`{ id, parent_id, name, level }`
+**校验规则：**
+
+1. `level=1` 且 body 含 `attribute_schema` → **400**：`一级分类不支持设置规格模板`
+2. `level=2` 时，`attribute_schema` 可选；传入则须为 JSON 对象，且 `keys`（若存在）须为字符串数组
+3. 一级 `parent_id` 须为 0；二级 `parent_id` 须为有效一级分类
+
+**出参 `data`：** 完整 Category 对象（含 `attribute_schema`）
 
 **归属：** `controllers/admin/product.controller.js` → `createCategory`
 
@@ -513,14 +538,20 @@
 
 #### PUT `/api/products/categories/:id`
 
-更新分类名称。
+更新分类（名称 + 可选规格模板）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 分类 ID |
-| Body | `name` | string | 是 | 新名称，≤50 字符（仅更新表 `name` 列） |
+| Body | `name` | string | 是 | 新名称，≤50 字符 |
+| Body | `attribute_schema` | object \| null | 否 | 规格模板；**仅当该分类为二级时可传**；传 `null` 表示清空模板 |
 
-**出参 `data`：** `{ id, parent_id, name, level }`
+**校验规则：**
+
+1. 若当前分类为一级（`level=1`）且 body 含 `attribute_schema` → **400**：`一级分类不支持设置规格模板`
+2. 二级分类传入 `attribute_schema` 时，格式校验同创建接口
+
+**出参 `data`：** 更新后的 Category 对象（含 `attribute_schema`）
 
 **归属：** `controllers/admin/product.controller.js` → `updateCategory`
 
@@ -564,9 +595,17 @@ Query 参数同 C 端 `GET /api/products`。
 | Body | `description` | string | 否 | 描述 |
 | Body | `main_images` | string[] | 否 | 主图 URL 数组，默认 `[]` |
 
-> `min_price` 为冗余字段，不由前端传入。创建 SKU 后（`POST /api/skus` 或 `POST /api/products/:productId/skus`），后端自动执行 `SELECT MIN(price) FROM skus WHERE product_id=?` 回写至商品表。
+**后端自动处理（无需前端传入）：**
 
-**出参 `data`：** Product 对象（新建时 `min_price` 为 0，添加 SKU 后自动更新）
+| 字段 | 规则 |
+|---|---|
+| `min_price` | 固定为 0；创建 SKU 后自动回写为 `MIN(skus.price)` |
+| `attribute_keys` | 读取所选分类的 `attribute_schema.keys` 写入；分类无模板或 `keys` 为空时写入 `[]` |
+| `status` | 固定为 0（下架） |
+
+> 创建 SKU（`POST /api/skus`）成功后，`attribute_keys` 会与本次 `attributes` 的全部 key **取并集**回写（不删除已有 key）。
+
+**出参 `data`：** Product 对象（含 `attribute_keys`）
 
 **归属：** `controllers/admin/product.controller.js` → `createProduct`
 
@@ -600,7 +639,7 @@ Query 参数同 C 端 `GET /api/products`。
 
 #### PUT `/api/products/:id`
 
-更新商品基本信息（不含 SKU，不修改 `min_price`）。
+更新商品基本信息（不含 SKU，不修改 `min_price`、`attribute_keys`）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -610,6 +649,8 @@ Query 参数同 C 端 `GET /api/products`。
 | Body | `product_name` | string | 是 | 商品名 |
 | Body | `description` | string | 否 | 描述 |
 | Body | `main_images` | string[] | 否 | 主图 URL 数组 |
+
+> 切换 `category_id` 不会自动重算 `attribute_keys`；`attribute_keys` 仅由创建商品（预填）与 `POST /api/skus`（并集回写）变更。
 
 **出参 `data`：** 更新后的 Product
 
@@ -650,13 +691,31 @@ Query 参数同 C 端 `GET /api/products`。
 
 > SKU 创建、更新、删除后，后端自动将 `products.min_price` 回写为 `MIN(skus.price)`（无 SKU 时为 0）。
 
-**规格约束（`POST /api/skus`）：**
+#### 规格与去重（`POST /api/skus`）
 
-- `products.attribute_keys` 定义规格维度；`skus.attributes` 为对应键值对
-- 插入前校验：`attributes` 的 key 集合须与 `attribute_keys` 完全一致，value 不能为空
-- 同一商品下相同规格组合由数据库唯一索引 `(product_id, attributes_hash)` 保证；`attributes_hash` 为按 `attribute_keys` 顺序取 value 用 `|` 拼接后 SHA256，**不返回给前端**
+**校验流程：**
 
-**Sku 完整字段（列表/创建/更新接口）：**
+1. 通过 `product_id` 查商品，再查商品所属分类的 `attribute_schema.keys`
+2. 若分类 `attribute_schema` 为 `null` 或 `keys` 为空数组 → **跳过必填校验**（仅要求 `attributes` 为 JSON 对象）
+3. 若 `keys` 有值 → 校验 `attributes` **包含**所有 schema key 且对应 value 非空；**允许**传入额外扩展属性（不报错）
+4. 校验失败返回 **400**，`msg` 示例：`缺少规格: 克重` 或 `规格值不能为空: 规格`
+
+**`attributes_hash` 计算（仅 `POST /api/skus`）：**
+
+```
+sortedKeys = Object.keys(attributes).sort()   // 字母序（Unicode）
+hashInput  = sortedKeys.map(k => attributes[k]).join("|")
+attributes_hash = SHA256(hashInput)
+```
+
+示例：`{ "克重": "80G", "规格": "A4", "颜色": "大红" }` → keys 排序后为 `克重、规格、颜色` → hash 输入 `"80G|A4|大红"`
+
+**创建成功后副作用：**
+
+- 将本次 `attributes` 的全部 key 与商品现有 `attribute_keys` **取并集**回写
+- 同一商品下相同规格组合由 `(product_id, attributes_hash)` 唯一索引保证；冲突返回 **400**：`该规格组合已存在`
+
+**Sku 完整字段（B 端列表 / 创建 / 更新接口）：**
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -669,6 +728,8 @@ Query 参数同 C 端 `GET /api/products`。
 | `images` | string[] | SKU 图片 URL 数组 |
 | `is_default` | number | 0/1 是否默认 |
 | `status` | number | 0/1 启用状态 |
+
+> `attributes_hash` 仅存库，所有接口均不返回。
 
 #### GET `/api/products/:productId/skus`
 
@@ -686,20 +747,26 @@ Query 参数同 C 端 `GET /api/products`。
 
 #### POST `/api/products/:productId/skus`
 
-批量创建 SKU。
+批量创建 SKU（**旧逻辑，暂未改造**）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `productId` | number | 是 | 商品 ID |
 | Body | `skus` | array | 是 | 非空 SKU 数组 |
-| Body | `skus[].attributes` | object | 否 | 规格属性，默认 `{}` |
+| Body | `skus[].attributes` | object | 否 | 规格属性，默认 `{}`；**不校验分类 schema** |
 | Body | `skus[].price` | number | 是 | 非负整数（分） |
 | Body | `skus[].stock` | number | 是 | 非负整数 |
 | Body | `skus[].sku_code` | string | 否 | SKU 编码 |
 | Body | `skus[].is_default` | number | 否 | 0/1，同一商品最多 1 个默认 |
 | Body | `skus[].status` | number | 否 | 0/1，默认 1 |
 
-**出参 `data`：** 创建的 `Sku[]`
+**与 `POST /api/skus` 的差异：**
+
+- 不校验分类 `attribute_schema`
+- 不写入 `attributes_hash`、`images`
+- 不回写商品 `attribute_keys`
+
+**出参 `data`：** 创建的 `Sku[]`（含 `images: []`）
 
 **归属：** `controllers/admin/product.controller.js` → `batchCreateSkus`
 
@@ -707,22 +774,23 @@ Query 参数同 C 端 `GET /api/products`。
 
 #### POST `/api/skus`
 
-创建单个 SKU（推荐）。
+创建单个 SKU（**推荐**）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Body | `product_id` | number | 是 | 商品 ID |
 | Body | `price` | number | 是 | 非负整数（分） |
 | Body | `stock` | number | 是 | 非负整数 |
-| Body | `attributes` | object | 是 | 规格键值对，key 须与商品 `attribute_keys` 完全一致 |
+| Body | `attributes` | object | 是 | 规格键值对；须满足分类 `attribute_schema` 约束（见上文） |
 | Body | `sku_code` | string | 否 | SKU 编码 |
 | Body | `images` | string[] | 否 | SKU 图片 URL 数组，默认 `[]` |
 
-**校验规则：**
+**校验与写入规则：**
 
-1. 查询商品 `attribute_keys`，校验 `attributes` 的 key 集合完全一致且 value 非空；失败返回 **400**，`msg` 注明缺少/多余/为空的 key
-2. 按 `attribute_keys` 顺序拼接 value（`|` 分隔）生成 `attributes_hash` 后插入
-3. 若触发 `(product_id, attributes_hash)` 唯一索引冲突（`ER_DUP_ENTRY`），返回 **400**：`该规格组合已存在`（插入前不做 SELECT 查重）
+1. 查商品 → 查分类 → 取 `attribute_schema.keys` 做 schema 校验（见 §3.4 规格与去重）
+2. 按全部 `attributes` key 字母序生成 `attributes_hash` 后插入
+3. 成功后合并回写 `products.attribute_keys`
+4. `(product_id, attributes_hash)` 唯一冲突 → **400**：`该规格组合已存在`
 
 **成功：** HTTP **201**，body 同统一响应格式，`data` 为新创建的完整 Sku（含 `id`，不含 `attributes_hash`）
 
@@ -949,3 +1017,67 @@ Query 参数同 B 端 `GET /api/orders`。
 | `routes/admin/sku.routes.js` | `/api/skus` | B 端 |
 | `routes/admin/order.routes.js` | `/api/orders` | B 端 |
 | `routes/admin/export.routes.js` | `/api/export` | B 端 |
+
+---
+
+## 七、数据模型（categories / products / skus）
+
+> 与当前 MySQL 表结构及 Model 层字段对齐，供联调与 Postman 测试参考。
+
+### 7.1 `categories`
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int | 否 | 主键，自增 |
+| `parent_id` | int | 否 | 父分类 ID；一级为 0 |
+| `name` | varchar(50) | 否 | 分类名 |
+| `level` | tinyint | 否 | 1=一级，2=二级 |
+| `attribute_schema` | json | 是 | 规格模板 `{ "keys": string[] }`；**仅二级分类使用** |
+
+### 7.2 `products`
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int | 否 | 主键，自增 |
+| `category_id` | int | 否 | 所属分类 ID |
+| `brand_name` | varchar(100) | 否 | 品牌名 |
+| `product_name` | varchar(200) | 否 | 商品名 |
+| `description` | text | 是 | 描述 |
+| `min_price` | decimal(10,2) | 否 | 最低价（分），冗余字段，由 SKU 自动回写 |
+| `sales_count` | int | 否 | 销量 |
+| `attribute_keys` | json | 是 | 规格维度数组；创建时从分类模板预填，SKU 创建时并集回写 |
+| `main_images` | json | 是 | 主图 URL 数组 |
+| `status` | tinyint | 否 | 0=下架，1=上架 |
+| `created_at` | datetime | 否 | 创建时间 |
+| `updated_at` | datetime | 否 | 更新时间 |
+
+### 7.3 `skus`
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int | 否 | 主键，自增 |
+| `product_id` | int | 否 | 所属商品 ID |
+| `attributes` | json | 是 | 规格键值对 |
+| `attributes_hash` | varchar(64) | 是 | SHA256 十六进制；按 `attributes` 全部 key 字母序拼接 value 生成 |
+| `price` | decimal(10,2) | 否 | 价格（分） |
+| `stock` | int | 否 | 库存 |
+| `sku_code` | varchar(50) | 是 | SKU 编码，全局唯一（UNI） |
+| `images` | json | 是 | SKU 图片 URL 数组 |
+| `is_default` | tinyint | 否 | 0/1 是否默认 SKU |
+| `status` | tinyint | 否 | 0/1 启用状态 |
+
+**索引：** `(product_id, attributes_hash)` 唯一，保证同商品下规格组合不重复。
+
+### 7.4 业务流程速览
+
+```
+二级分类.attribute_schema.keys
+        ↓ 创建商品时预填
+products.attribute_keys
+        ↓ POST /api/skus 校验 schema + 写入 attributes
+skus.attributes  →  skus.attributes_hash（去重）
+        ↓ 创建成功后并集回写
+products.attribute_keys（含扩展规格维度）
+```
+
+**Postman 本地测试提醒：** B 端请求须加 Header `X-Admin-Host: 1`。
