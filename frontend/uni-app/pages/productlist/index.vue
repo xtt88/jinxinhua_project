@@ -1,16 +1,10 @@
 <template>
   <view class="product-list-page">
-    <!-- 顶部标题栏（全宽固定） -->
     <view class="page-header" :style="{ paddingTop: statusBarHeight + 'px' }">
-      <text class="page-title">分类</text>
-      <view class="search-btn" @tap="onSearchTap">
-        <uni-icons type="search" :size="20" :color="iconMutedColor" />
-      </view>
+      <text class="page-title">商城</text>
     </view>
 
-    <!-- 中间内容区域：左右两列独立布局 -->
     <view class="page-body">
-      <!-- 左列：分类导航 -->
       <scroll-view
         class="sidebar"
         scroll-y
@@ -23,7 +17,7 @@
         </view>
         <template v-else>
           <view
-            v-for="item in categoryTree"
+            v-for="item in sidebarCategories"
             :key="item.id"
             class="sidebar-item"
             :class="{ 'sidebar-item--active': item.id === selectedCategoryId }"
@@ -37,108 +31,169 @@
               class="sidebar-item__text"
               :class="{ 'sidebar-item__text--active': item.id === selectedCategoryId }"
             >
-              {{ item.name }}
+              {{ sidebarLabel(item) }}
             </text>
           </view>
         </template>
       </scroll-view>
 
-      <!-- 右列：tab 栏 + 商品列表 -->
       <view class="main-panel">
-        <scroll-view
-          v-if="subCategories.length > 0"
-          class="brand-nav"
-          scroll-x
-          :scroll-y="false"
-          :enable-flex="true"
-          :show-scrollbar="false"
-        >
-          <view class="brand-nav__track" :style="brandNavTrackStyle">
-            <view
-              class="brand-chip"
-              :class="{ 'brand-chip--active': selectedSubCategoryId === null }"
-              @tap="onSubCategorySelect(null)"
-            >
-              <text
-                class="brand-chip__text"
-                :class="{ 'brand-chip__text--active': selectedSubCategoryId === null }"
-              >
-                全部
-              </text>
-            </view>
-            <view
-              v-for="sub in subCategories"
-              :key="sub.id"
-              class="brand-chip"
-              :class="{ 'brand-chip--active': selectedSubCategoryId === sub.id }"
-              @tap="onSubCategorySelect(sub.id)"
-            >
-              <text
-                class="brand-chip__text"
-                :class="{ 'brand-chip__text--active': selectedSubCategoryId === sub.id }"
-              >
-                {{ sub.name }}
-              </text>
-            </view>
+        <view class="search-toolbar">
+          <view class="search-box">
+            <uni-icons
+              class="search-box__icon"
+              type="search"
+              :size="16"
+              :color="iconMutedColor"
+            />
+            <input
+              class="search-box__input"
+              type="text"
+              v-model="searchKeyword"
+              placeholder="搜索商品"
+              placeholder-class="search-box__placeholder"
+              confirm-type="search"
+              @input="onSearchInput"
+              @confirm="onSearchConfirm"
+            />
           </view>
-        </scroll-view>
-
-        <scroll-view
-          class="product-scroll"
-          scroll-y
-          :show-scrollbar="false"
-          :lower-threshold="80"
-          @scrolltolower="loadMore"
-        >
-        <view v-if="loading && products.length === 0" class="state-box">
-          <text class="state-text">加载中...</text>
-        </view>
-
-        <view v-else-if="!loading && products.length === 0" class="state-box">
-          <text class="state-text">该分类暂无商品</text>
-        </view>
-
-        <view v-else class="product-groups">
           <view
-            v-for="group in groupedProducts"
-            :key="group.brand_name"
-            class="brand-group"
+            class="filter-btn"
+            :class="{ 'filter-btn--disabled': !isFilterEnabled }"
+            @tap="onFilterTap"
           >
-            <text class="brand-group__title">{{ group.brand_name }}</text>
-            <view class="brand-group__list">
-              <view
-                v-for="product in group.items"
-                :key="product.id"
-                class="product-item"
-                hover-class="product-item--hover"
-              >
-                <image
-                  class="product-item__image"
-                  :src="productImage(product)"
-                  mode="aspectFill"
-                  lazy-load
-                />
-                <view class="product-item__info">
-                  <text class="product-item__name">
-                    {{ productTitle(product) }}
-                  </text>
-                  <view class="product-item__price-row">
-                    <text class="product-item__currency">¥</text>
-                    <text class="product-item__price">
-                      {{ formatPrice(product.min_price) }}
+            <uni-icons
+              type="settings"
+              :size="16"
+              :color="isFilterEnabled ? iconMutedColor : iconDisabledColor"
+            />
+            <text class="filter-btn__text">筛选</text>
+          </view>
+        </view>
+
+        <view class="main-panel__body">
+          <view
+            v-if="filterPanelOpen"
+            class="filter-overlay"
+            @tap="closeFilterPanel"
+          />
+          <view v-if="filterPanelOpen" class="filter-panel">
+            <scroll-view class="filter-panel__scroll" scroll-y :show-scrollbar="false">
+              <view class="filter-section">
+                <text class="filter-section__title">品牌</text>
+                <view class="filter-section__chips">
+                  <view
+                    v-for="brand in brandOptions"
+                    :key="brand"
+                    class="filter-chip"
+                    :class="{ 'filter-chip--active': isDraftBrandSelected(brand) }"
+                    @tap="toggleDraftBrand(brand)"
+                  >
+                    <text
+                      class="filter-chip__text"
+                      :class="{ 'filter-chip__text--active': isDraftBrandSelected(brand) }"
+                    >
+                      {{ brand }}
                     </text>
                   </view>
                 </view>
               </view>
+
+              <view
+                v-for="spec in specSections"
+                :key="spec.key"
+                class="filter-section"
+              >
+                <text class="filter-section__title">{{ spec.key }}</text>
+                <view class="filter-section__chips">
+                  <view
+                    v-for="value in spec.values"
+                    :key="value"
+                    class="filter-chip"
+                    :class="{ 'filter-chip--active': isDraftSpecSelected(spec.key, value) }"
+                    @tap="toggleDraftSpec(spec.key, value)"
+                  >
+                    <text
+                      class="filter-chip__text"
+                      :class="{ 'filter-chip__text--active': isDraftSpecSelected(spec.key, value) }"
+                    >
+                      {{ value }}
+                    </text>
+                  </view>
+                </view>
+              </view>
+            </scroll-view>
+
+            <view class="filter-panel__footer">
+              <view class="filter-action filter-action--reset" @tap="resetFilterDraft">
+                <text class="filter-action__text filter-action__text--reset">重置</text>
+              </view>
+              <view class="filter-action filter-action--confirm" @tap="confirmFilter">
+                <text class="filter-action__text filter-action__text--confirm">确定</text>
+              </view>
             </view>
           </view>
-        </view>
 
-        <view v-if="products.length > 0" class="list-footer">
-          <text v-if="loadingMore" class="list-footer__text">加载中...</text>
-          <text v-else-if="allLoaded" class="list-footer__text">已加载全部</text>
+          <scroll-view
+            class="product-scroll"
+            scroll-y
+            :show-scrollbar="false"
+            :lower-threshold="80"
+            @scrolltolower="loadMore"
+          >
+            <view v-if="loading && sourceProducts.length === 0" class="state-box">
+              <text class="state-text">加载中...</text>
+            </view>
+
+            <view
+              v-else-if="!loading && filteredProducts.length === 0"
+              class="state-box"
+            >
+              <text class="state-text">{{ emptyText }}</text>
+            </view>
+
+            <view v-else class="product-groups">
+              <view
+                v-for="group in groupedProducts"
+                :key="group.brand_name"
+                class="brand-group"
+              >
+                <text class="brand-group__title">{{ group.brand_name }}</text>
+                <view class="brand-group__list">
+                  <view
+                    v-for="product in group.items"
+                    :key="product.id"
+                    class="product-item"
+                    hover-class="product-item--hover"
+                  >
+                    <image
+                      class="product-item__image"
+                      :src="productImage(product)"
+                      mode="aspectFill"
+                      lazy-load
+                    />
+                    <view class="product-item__info">
+                      <text class="product-item__name">
+                        {{ productTitle(product) }}
+                      </text>
+                      <view class="product-item__price-row">
+                        <text class="product-item__currency">¥</text>
+                        <text class="product-item__price">
+                          {{ formatPrice(product.min_price) }}
+                        </text>
+                      </view>
+                    </view>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view v-if="filteredProducts.length > 0" class="list-footer">
+              <text v-if="loadingMore" class="list-footer__text">加载中...</text>
+              <text v-else-if="allLoaded" class="list-footer__text">已加载全部</text>
+            </view>
+          </scroll-view>
         </view>
-        </scroll-view>
       </view>
     </view>
   </view>
@@ -155,12 +210,13 @@ const PAGE_SIZE = 20;
 
 const statusBarHeight = ref(0);
 const iconMutedColor = DS_OUTLINE;
+const iconDisabledColor = DS_OUTLINE;
 
 const categoryTree = ref([]);
 const selectedCategoryId = ref(null);
-const selectedSubCategoryId = ref(null);
+const searchKeyword = ref("");
 
-const products = ref([]);
+const sourceProducts = ref([]);
 const page = ref(1);
 const total = ref(0);
 
@@ -168,37 +224,66 @@ const categoryLoading = ref(false);
 const loading = ref(false);
 const loadingMore = ref(false);
 const allLoaded = ref(false);
+const filterPanelOpen = ref(false);
 
-const subCategories = computed(() => {
-  const node = categoryTree.value.find(
-    (item) => item.id === selectedCategoryId.value
-  );
-  return node?.children || [];
+const appliedFilters = ref(createEmptyFilters());
+const filterDraft = ref(createEmptyFilters());
+
+let searchDebounceTimer = null;
+
+const sidebarCategories = computed(() => {
+  const list = [];
+  categoryTree.value.forEach((level1) => {
+    (level1.children || []).forEach((level2) => {
+      list.push({
+        ...level2,
+        parentName: level1.name,
+      });
+    });
+  });
+  return list;
 });
 
-const brandNavTrackStyle = computed(() => {
-  const count = subCategories.value.length + 1;
-  if (count <= 0) return {};
-  try {
-    const info = uni.getSystemInfoSync();
-    const sidebarPx = (160 / 750) * info.windowWidth;
-    const mainWidth = info.windowWidth - sidebarPx;
-    const padding = 24;
-    const gapPx = (16 / 750) * info.windowWidth;
-    const chipPx = 72;
-    const trackWidth = padding + count * chipPx + Math.max(0, count - 1) * gapPx;
-    if (trackWidth <= mainWidth) {
-      return { width: `${mainWidth}px` };
+const selectedCategory = computed(() => {
+  return (
+    sidebarCategories.value.find((item) => item.id === selectedCategoryId.value) ||
+    null
+  );
+});
+
+const isFilterEnabled = computed(() => selectedCategory.value?.level === 2);
+
+const brandOptions = computed(() => {
+  const set = new Set();
+  sourceProducts.value.forEach((item) => {
+    if (item.brand_name) {
+      set.add(item.brand_name);
     }
-    return { width: `${trackWidth}px` };
-  } catch {
-    return {};
+  });
+  return Array.from(set);
+});
+
+const specSections = computed(() => {
+  const schema = selectedCategory.value?.attribute_schema;
+  return Array.isArray(schema) ? schema : [];
+});
+
+const hasActiveFilters = computed(() => {
+  if (appliedFilters.value.brands.length > 0) {
+    return true;
   }
+  return Object.values(appliedFilters.value.specs).some(
+    (values) => values.length > 0
+  );
+});
+
+const filteredProducts = computed(() => {
+  return applyClientFilters(sourceProducts.value, appliedFilters.value);
 });
 
 const groupedProducts = computed(() => {
   const map = new Map();
-  products.value.forEach((item) => {
+  filteredProducts.value.forEach((item) => {
     const brand = item.brand_name || "其他";
     if (!map.has(brand)) {
       map.set(brand, []);
@@ -210,6 +295,61 @@ const groupedProducts = computed(() => {
     items,
   }));
 });
+
+const emptyText = computed(() => {
+  if (searchKeyword.value.trim()) {
+    return "未找到相关商品";
+  }
+  if (hasActiveFilters.value) {
+    return "暂无符合筛选条件的商品";
+  }
+  return "该分类暂无商品";
+});
+
+function createEmptyFilters() {
+  return {
+    brands: [],
+    specs: {},
+  };
+}
+
+function cloneFilters(filters) {
+  const specs = {};
+  Object.keys(filters.specs || {}).forEach((key) => {
+    specs[key] = [...(filters.specs[key] || [])];
+  });
+  return {
+    brands: [...(filters.brands || [])],
+    specs,
+  };
+}
+
+function applyClientFilters(list, filters) {
+  return list.filter((product) => {
+    if (filters.brands.length > 0 && !filters.brands.includes(product.brand_name)) {
+      return false;
+    }
+
+    const attrs = product.attributes || {};
+    for (const [key, values] of Object.entries(filters.specs)) {
+      if (values.length > 0 && !values.includes(attrs[key])) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+}
+
+function sidebarLabel(item) {
+  const sameNameCount = sidebarCategories.value.filter(
+    (cat) => cat.name === item.name
+  ).length;
+  if (sameNameCount > 1) {
+    return `${item.parentName}·${item.name}`;
+  }
+  return item.name;
+}
 
 function formatPrice(cents) {
   const yuan = (Number(cents) || 0) / 100;
@@ -241,20 +381,10 @@ function initLayout() {
   statusBarHeight.value = info.statusBarHeight || 0;
 }
 
-function resolveCategoryId() {
-  if (selectedSubCategoryId.value != null) {
-    return selectedSubCategoryId.value;
-  }
-  const children = subCategories.value;
-  if (children.length > 0) {
-    return undefined;
-  }
-  return selectedCategoryId.value;
-}
-
-function resetSubCategorySelection() {
-  const children = subCategories.value;
-  selectedSubCategoryId.value = children.length > 0 ? children[0].id : null;
+function clearFilters() {
+  appliedFilters.value = createEmptyFilters();
+  filterDraft.value = createEmptyFilters();
+  filterPanelOpen.value = false;
 }
 
 async function loadCategories() {
@@ -262,9 +392,8 @@ async function loadCategories() {
   try {
     const tree = await fetchCategoryTree();
     categoryTree.value = tree || [];
-    if (categoryTree.value.length > 0) {
-      selectedCategoryId.value = categoryTree.value[0].id;
-      resetSubCategorySelection();
+    if (sidebarCategories.value.length > 0) {
+      selectedCategoryId.value = sidebarCategories.value[0].id;
       await resetAndLoadProducts();
     }
   } catch (err) {
@@ -278,33 +407,38 @@ async function loadCategories() {
 }
 
 async function fetchProductsPage(pageNum, append) {
-  const categoryId = resolveCategoryId();
   const params = {
     page: pageNum,
     pageSize: PAGE_SIZE,
   };
-  if (categoryId != null) {
-    params.category_id = categoryId;
+
+  if (selectedCategoryId.value != null) {
+    params.category_id = selectedCategoryId.value;
+  }
+
+  const keyword = searchKeyword.value.trim();
+  if (keyword) {
+    params.keyword = keyword;
   }
 
   const data = await fetchProductList(params);
-  const list = data.list || [];
-  total.value = data.total || 0;
-  page.value = data.page || pageNum;
+  const list = Array.isArray(data?.list) ? data.list : [];
+  total.value = Number(data?.total) || 0;
+  page.value = Number(data?.page) || pageNum;
 
   if (append) {
-    products.value = products.value.concat(list);
+    sourceProducts.value = sourceProducts.value.concat(list);
   } else {
-    products.value = list;
+    sourceProducts.value = list;
   }
 
-  allLoaded.value = products.value.length >= total.value;
+  allLoaded.value = sourceProducts.value.length >= total.value;
 }
 
 async function resetAndLoadProducts() {
   page.value = 1;
   total.value = 0;
-  products.value = [];
+  sourceProducts.value = [];
   allLoaded.value = false;
   loading.value = true;
   try {
@@ -337,18 +471,92 @@ async function loadMore() {
 function onCategorySelect(item) {
   if (selectedCategoryId.value === item.id) return;
   selectedCategoryId.value = item.id;
-  resetSubCategorySelection();
+  searchKeyword.value = "";
+  clearFilters();
   resetAndLoadProducts();
 }
 
-function onSubCategorySelect(subId) {
-  if (selectedSubCategoryId.value === subId) return;
-  selectedSubCategoryId.value = subId;
+function onSearchInput(e) {
+  const value = e.detail?.value ?? "";
+  searchKeyword.value = value;
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  clearFilters();
+  if (!value.trim()) {
+    resetAndLoadProducts();
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    resetAndLoadProducts();
+  }, 400);
+}
+
+function onSearchConfirm() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  clearFilters();
   resetAndLoadProducts();
 }
 
-function onSearchTap() {
-  uni.showToast({ title: "搜索功能开发中", icon: "none" });
+function onFilterTap() {
+  if (!isFilterEnabled.value) return;
+  filterDraft.value = cloneFilters(appliedFilters.value);
+  filterPanelOpen.value = true;
+}
+
+function closeFilterPanel() {
+  filterPanelOpen.value = false;
+}
+
+function isDraftBrandSelected(brand) {
+  return filterDraft.value.brands.includes(brand);
+}
+
+function toggleDraftBrand(brand) {
+  const brands = [...filterDraft.value.brands];
+  const index = brands.indexOf(brand);
+  if (index >= 0) {
+    brands.splice(index, 1);
+  } else {
+    brands.push(brand);
+  }
+  filterDraft.value = {
+    ...filterDraft.value,
+    brands,
+  };
+}
+
+function isDraftSpecSelected(key, value) {
+  return (filterDraft.value.specs[key] || []).includes(value);
+}
+
+function toggleDraftSpec(key, value) {
+  const specs = { ...filterDraft.value.specs };
+  const current = [...(specs[key] || [])];
+  const index = current.indexOf(value);
+  if (index >= 0) {
+    current.splice(index, 1);
+  } else {
+    current.push(value);
+  }
+  specs[key] = current;
+  filterDraft.value = {
+    ...filterDraft.value,
+    specs,
+  };
+}
+
+function resetFilterDraft() {
+  filterDraft.value = createEmptyFilters();
+}
+
+function confirmFilter() {
+  appliedFilters.value = cloneFilters(filterDraft.value);
+  filterPanelOpen.value = false;
 }
 
 onLoad(() => {
@@ -373,7 +581,8 @@ onLoad(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  min-height: 44px;
   padding-left: $ds-container-padding;
   padding-right: $ds-container-padding;
   padding-bottom: 8px;
@@ -381,69 +590,74 @@ onLoad(() => {
 }
 
 .page-title {
+  width: 100%;
   font-size: $ds-font-nav-title-size;
   font-weight: $ds-font-nav-title-weight;
   line-height: $ds-font-nav-title-line-height;
   color: $ds-on-surface;
+  text-align: center;
 }
 
-.search-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: $ds-rounded-full;
-  background-color: $ds-surface-container-low;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.brand-nav {
+.search-toolbar {
   flex-shrink: 0;
-  width: 100%;
-  height: 48px;
-  background-color: $ds-surface-container-low;
-}
-
-.brand-nav__track {
   display: flex;
   flex-direction: row;
-  flex-wrap: nowrap;
   align-items: center;
   height: 48px;
-  min-width: 100%;
   padding: 0 $ds-container-padding;
-  box-sizing: border-box;
   gap: 16rpx;
+  background-color: $ds-surface-container-low;
 }
 
-.brand-chip {
-  flex-shrink: 0;
+.search-box {
+  flex: 1;
+  min-width: 0;
   display: flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: $ds-rounded-full;
   border: 1px solid $ds-outline-variant;
   background-color: $ds-surface-container-lowest;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-.brand-chip--active {
-  border-color: $ds-inverse-surface;
-  background-color: $ds-inverse-surface;
+.search-box__icon {
+  flex-shrink: 0;
+  margin-right: 8px;
 }
 
-.brand-chip__text {
+.search-box__input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: $ds-font-product-title-size;
+  line-height: $ds-font-product-title-line-height;
+  color: $ds-on-surface;
+}
+
+.search-box__placeholder {
+  color: $ds-on-surface-variant;
+}
+
+.filter-btn {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+
+.filter-btn--disabled {
+  opacity: 0.4;
+}
+
+.filter-btn__text {
   font-size: $ds-font-label-sm-size;
   font-weight: $ds-font-label-sm-weight;
   line-height: $ds-font-label-sm-line-height;
   color: $ds-on-surface;
-  transition: color 0.2s ease;
-}
-
-.brand-chip__text--active {
-  color: $ds-inverse-on-surface;
 }
 
 .page-body {
@@ -471,6 +685,128 @@ onLoad(() => {
   flex-direction: column;
   overflow: hidden;
   background-color: $ds-surface-container-low;
+}
+
+.main-panel__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.filter-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+}
+
+.filter-panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 70%;
+  display: flex;
+  flex-direction: column;
+  background-color: $ds-surface-container-lowest;
+  box-shadow: $ds-shadow-sm;
+}
+
+.filter-panel__scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 360px;
+}
+
+.filter-section {
+  padding: $ds-container-padding $ds-container-padding 0;
+}
+
+.filter-section__title {
+  display: block;
+  margin-bottom: 10px;
+  font-size: $ds-font-section-header-size;
+  font-weight: $ds-font-section-header-weight;
+  line-height: $ds-font-section-header-line-height;
+  color: $ds-on-surface;
+}
+
+.filter-section__chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: $ds-gutter-y;
+}
+
+.filter-chip {
+  padding: 6px 14px;
+  border-radius: $ds-rounded-full;
+  border: 1px solid $ds-outline-variant;
+  background-color: $ds-surface-container-lowest;
+}
+
+.filter-chip--active {
+  border-color: $ds-primary;
+  background-color: $ds-primary;
+}
+
+.filter-chip__text {
+  font-size: $ds-font-label-sm-size;
+  font-weight: $ds-font-label-sm-weight;
+  line-height: $ds-font-label-sm-line-height;
+  color: $ds-on-surface;
+}
+
+.filter-chip__text--active {
+  color: $ds-on-primary;
+}
+
+.filter-panel__footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  gap: 12px;
+  padding: $ds-container-padding;
+  border-top: 1px solid $ds-outline-variant;
+  background-color: $ds-surface-container-lowest;
+}
+
+.filter-action {
+  flex: 1;
+  height: 40px;
+  border-radius: $ds-rounded-default;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.filter-action--reset {
+  border: 1px solid $ds-outline-variant;
+  background-color: $ds-surface-container-lowest;
+}
+
+.filter-action--confirm {
+  background-color: $ds-primary;
+}
+
+.filter-action__text {
+  font-size: $ds-font-product-title-size;
+  font-weight: $ds-font-category-active-weight;
+  line-height: $ds-font-product-title-line-height;
+}
+
+.filter-action__text--reset {
+  color: $ds-on-surface;
+}
+
+.filter-action__text--confirm {
+  color: $ds-on-primary;
 }
 
 .sidebar-loading {
