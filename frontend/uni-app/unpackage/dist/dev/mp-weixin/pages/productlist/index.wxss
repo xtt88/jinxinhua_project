@@ -1,0 +1,392 @@
+:host{display:flex;flex-direction:column}
+@import "/uvue.wxss";
+/**
+ * 这里是uni-app内置的常用样式变量
+ *
+ * uni-app 官方扩展插件及插件市场（https://ext.dcloud.net.cn）上很多三方插件均使用了这些样式变量
+ * 如果你是插件开发者，建议你使用scss预处理，并在插件代码中直接使用这些变量（无需 import 这个文件），方便用户通过搭积木的方式开发整体风格一致的App
+ *
+ */
+/**
+ * 如果你是App开发者（插件使用者），你可以通过修改这些变量来定制自己的插件主题，实现自定义主题功能
+ *
+ * 如果你的项目同样使用了scss预处理，你也可以直接在你的 scss 代码中使用如下变量，同时无需 import 这个文件
+ */
+/* 颜色变量 */
+/* 行为相关颜色 */
+/* 文字基本颜色 */
+/* 背景颜色 */
+/* 边框颜色 */
+/* 尺寸变量 */
+/* 文字尺寸 */
+/* 图片尺寸 */
+/* Border Radius */
+/* 水平间距 */
+/* 垂直间距 */
+/* 透明度 */
+/* 文章场景相关 */
+/**
+ * Design tokens from frontend/uni-app/DESIGN.md — do not hardcode colors elsewhere.
+ */
+/* Colors */
+/* Typography */
+/* Spacing */
+/* Border radius */
+/* Layout */
+page .product-list-page.data-v-db0b42ae {
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: #fbf9f8;
+}
+page .page-header.data-v-db0b42ae {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-bottom: 8px;
+  background-color: #fbf9f8;
+}
+page .page-title.data-v-db0b42ae {
+  width: 100%;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  color: #1b1c1c;
+  text-align: center;
+}
+page .search-toolbar.data-v-db0b42ae {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 48px;
+  padding: 0 12px;
+  gap: 16rpx;
+  background-color: #f6f3f2;
+}
+page .search-box.data-v-db0b42ae {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid #c1c6d7;
+  background-color: #ffffff;
+}
+page .search-box__icon.data-v-db0b42ae {
+  flex-shrink: 0;
+  margin-right: 8px;
+}
+page .search-box__input.data-v-db0b42ae {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #1b1c1c;
+}
+page .search-box__placeholder.data-v-db0b42ae {
+  color: #414755;
+}
+page .filter-btn.data-v-db0b42ae {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+page .filter-btn--disabled.data-v-db0b42ae {
+  opacity: 0.4;
+}
+page .filter-btn__text.data-v-db0b42ae {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #1b1c1c;
+}
+page .page-body.data-v-db0b42ae {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+page .sidebar.data-v-db0b42ae {
+  width: 160rpx;
+  flex-shrink: 0;
+  height: 100%;
+  will-change: transform;
+  background-color: #ffffff;
+}
+page .main-panel.data-v-db0b42ae {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #f6f3f2;
+}
+page .main-panel__body.data-v-db0b42ae {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+page .filter-overlay.data-v-db0b42ae {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+}
+page .filter-panel.data-v-db0b42ae {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 70%;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  box-shadow: 0 2px 8px rgba(27, 28, 28, 0.04);
+}
+page .filter-panel__scroll.data-v-db0b42ae {
+  flex: 1;
+  min-height: 0;
+  max-height: 360px;
+}
+page .filter-section.data-v-db0b42ae {
+  padding: 12px 12px 0;
+}
+page .filter-section__title.data-v-db0b42ae {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #1b1c1c;
+}
+page .filter-section__chips.data-v-db0b42ae {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: 16px;
+}
+page .filter-chip.data-v-db0b42ae {
+  padding: 6px 14px;
+  border-radius: 9999px;
+  border: 1px solid #c1c6d7;
+  background-color: #ffffff;
+}
+page .filter-chip--active.data-v-db0b42ae {
+  border-color: #0058bc;
+  background-color: #0058bc;
+}
+page .filter-chip__text.data-v-db0b42ae {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #1b1c1c;
+}
+page .filter-chip__text--active.data-v-db0b42ae {
+  color: #ffffff;
+}
+page .filter-panel__footer.data-v-db0b42ae {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid #c1c6d7;
+  background-color: #ffffff;
+}
+page .filter-action.data-v-db0b42ae {
+  flex: 1;
+  height: 40px;
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+page .filter-action--reset.data-v-db0b42ae {
+  border: 1px solid #c1c6d7;
+  background-color: #ffffff;
+}
+page .filter-action--confirm.data-v-db0b42ae {
+  background-color: #0058bc;
+}
+page .filter-action__text.data-v-db0b42ae {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+page .filter-action__text--reset.data-v-db0b42ae {
+  color: #1b1c1c;
+}
+page .filter-action__text--confirm.data-v-db0b42ae {
+  color: #ffffff;
+}
+page .sidebar-loading.data-v-db0b42ae {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 16px 8px;
+}
+page .sidebar-loading__text.data-v-db0b42ae {
+  font-size: 12px;
+  color: #414755;
+}
+page .sidebar-item.data-v-db0b42ae {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 8px 4px;
+  background-color: #ffffff;
+  transition: background-color 0.2s ease;
+}
+page .sidebar-item--active.data-v-db0b42ae {
+  background-color: #f6f3f2;
+}
+page .sidebar-item__indicator.data-v-db0b42ae {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background-color: #0058bc;
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+page .sidebar-item__indicator--active.data-v-db0b42ae {
+  opacity: 1;
+  transform: scaleY(1);
+}
+page .sidebar-item__text.data-v-db0b42ae {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: #414755;
+  text-align: center;
+  transition: color 0.2s ease, font-weight 0.2s ease;
+}
+page .sidebar-item__text--active.data-v-db0b42ae {
+  font-weight: 600;
+  color: #1b1c1c;
+}
+page .product-scroll.data-v-db0b42ae {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+  background-color: #f6f3f2;
+}
+page .product-groups.data-v-db0b42ae {
+  padding: 0 12px 12px;
+}
+page .brand-group.data-v-db0b42ae {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 1rem;
+  background-color: #ffffff;
+}
+page .brand-group__title.data-v-db0b42ae {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #1b1c1c;
+}
+page .brand-group__list.data-v-db0b42ae {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+page .product-item.data-v-db0b42ae {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+page .product-item--hover.data-v-db0b42ae {
+  opacity: 0.92;
+}
+page .product-item__image.data-v-db0b42ae {
+  width: 140rpx;
+  height: 140rpx;
+  flex-shrink: 0;
+  border-radius: 0.5rem;
+  background-color: #f0eded;
+}
+page .product-item__info.data-v-db0b42ae {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+page .product-item__name.data-v-db0b42ae {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: #1b1c1c;
+}
+page .product-item__price-row.data-v-db0b42ae {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+}
+page .product-item__currency.data-v-db0b42ae {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #e32322;
+  margin-right: 2px;
+}
+page .product-item__price.data-v-db0b42ae {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  color: #e32322;
+}
+page .state-box.data-v-db0b42ae {
+  padding: 48px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+page .state-text.data-v-db0b42ae {
+  font-size: 14px;
+  color: #414755;
+}
+page .list-footer.data-v-db0b42ae {
+  padding: 12px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+page .list-footer__text.data-v-db0b42ae {
+  font-size: 12px;
+  color: #414755;
+}

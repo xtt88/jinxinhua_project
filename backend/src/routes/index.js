@@ -12,6 +12,9 @@ const adminRoutes = require("./admin");
  * 两域路径均为 /api/products 等，不含 /client/ 或 /admin/ 前缀
  */
 function isAdminHost(req) {
+  if (req.get("x-admin-host") === "1") {
+    return true;
+  }
   const host = (req.hostname || req.get("host") || "")
     .split(":")[0]
     .toLowerCase();

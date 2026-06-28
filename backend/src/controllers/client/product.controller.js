@@ -12,6 +12,7 @@ function buildTree(rows) {
     parent_id: parent.parent_id,
     name: parent.name,
     level: parent.level,
+    attribute_schema: parent.attribute_schema ?? null,
     children: level2
       .filter((child) => child.parent_id === parent.id)
       .map((child) => ({
@@ -19,6 +20,7 @@ function buildTree(rows) {
         parent_id: child.parent_id,
         name: child.name,
         level: child.level,
+        attribute_schema: child.attribute_schema ?? null,
       })),
   }));
 }
@@ -73,7 +75,7 @@ async function getDetail(req, res, next) {
       });
     }
 
-    const product = await productModel.findById(id);
+    const product = await productModel.findDetailById(id);
     if (!product) {
       return fail(res, {
         code: ErrorCode.PRODUCT_NOT_FOUND,
@@ -82,8 +84,7 @@ async function getDetail(req, res, next) {
       });
     }
 
-    const skus = await productModel.findSkusByProductId(id);
-    success(res, { ...product, skus });
+    success(res, product);
   } catch (err) {
     next(err);
   }

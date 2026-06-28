@@ -1,0 +1,1 @@
+{"version":3,"file":"index.js","sources":["config/index.js"],"sourcesContent":["/** C 端 API 基址，与 docs/backend-api.md 一致 */\r\nexport const API_BASE_URL = \"https://api.jinxinhua.cn\";\r\n"],"names":[],"mappings":";AACY,MAAC,eAAe;;"}
