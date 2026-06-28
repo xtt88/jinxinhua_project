@@ -1,0 +1,64 @@
+/**
+ * Design tokens from frontend/uni-app/DESIGN.md — do not hardcode colors elsewhere.
+ */
+
+/* Colors */
+$ds-surface: #fbf9f8;
+$ds-surface-dim: #dcd9d9;
+$ds-surface-container-lowest: #ffffff;
+$ds-surface-container-low: #f6f3f2;
+$ds-surface-container: #f0eded;
+$ds-surface-container-high: #eae8e7;
+$ds-on-surface: #1b1c1c;
+$ds-on-surface-variant: #414755;
+$ds-inverse-surface: #303030;
+$ds-inverse-on-surface: #f3f0f0;
+$ds-outline: #717786;
+$ds-outline-variant: #c1c6d7;
+$ds-primary: #0058bc;
+$ds-on-primary: #ffffff;
+$ds-secondary-container: #e32322;
+$ds-on-secondary-container: #fffbff;
+$ds-background: #fbf9f8;
+
+/* Typography */
+$ds-font-nav-title-size: 20px;
+$ds-font-nav-title-weight: 600;
+$ds-font-nav-title-line-height: 28px;
+
+$ds-font-category-active-weight: 600;
+$ds-font-category-inactive-weight: 400;
+$ds-font-category-size: 14px;
+$ds-font-category-line-height: 20px;
+
+$ds-font-section-header-size: 16px;
+$ds-font-section-header-weight: 600;
+$ds-font-section-header-line-height: 24px;
+
+$ds-font-product-title-size: 14px;
+$ds-font-product-title-weight: 400;
+$ds-font-product-title-line-height: 20px;
+
+$ds-font-price-lg-size: 18px;
+$ds-font-price-lg-weight: 700;
+$ds-font-price-lg-line-height: 24px;
+
+$ds-font-label-sm-size: 12px;
+$ds-font-label-sm-weight: 500;
+$ds-font-label-sm-line-height: 16px;
+
+/* Spacing */
+$ds-sidebar-width: 88px;
+$ds-container-padding: 12px;
+$ds-gutter-x: 10px;
+$ds-gutter-y: 16px;
+$ds-card-inner-padding: 16px;
+
+/* Border radius */
+$ds-rounded-default: 0.5rem;
+$ds-rounded-lg: 1rem;
+$ds-rounded-full: 9999px;
+
+/* Layout */
+$ds-category-active-bar-width: 3px;
+$ds-product-image-size: 72px;

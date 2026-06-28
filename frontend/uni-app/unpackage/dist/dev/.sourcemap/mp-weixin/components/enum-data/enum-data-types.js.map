@@ -1,0 +1,1 @@
+{"version":3,"file":"enum-data-types.js","sources":["components/enum-data/enum-data-types.uts"],"sourcesContent":["export type ItemType = { value : number; name : string, checked?: boolean }\n"],"names":["UTS"],"mappings":";;MAAY,iBAAQA,cAAA,IAAA,QAAA;AAAA;;;;;;;;;;;;;;;;;;;;;;;"}

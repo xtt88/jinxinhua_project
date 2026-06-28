@@ -1,0 +1,1 @@
+{"version":3,"file":"types.js","sources":["uni_modules/uni-recycle-view/common/types.uts"],"sourcesContent":["export type LayoutItem = {\r\n  id : number,\r\n  offset : number,\n  item: any\r\n}"],"names":["UTS"],"mappings":";;MAAY,mBAAUA,cAAA,IAAA,QAAA;AAAA;;;;;;;;;;;;;;;;;;;;;;;"}

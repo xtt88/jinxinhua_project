@@ -1,0 +1,1 @@
+{"version":3,"file":"url.js","sources":["../../../HBuilderX.5.07.2026041006/HBuilderX/plugins/uniapp-cli-vite/uniPage:/cGFnZXNcQ1NTXGZ1bmN0aW9uXHVybC51dnVl"],"sourcesContent":["import MiniProgramPage from 'D:/jinxinhua/frontend/uni-app/pages/CSS/function/url.uvue'\nwx.createPage(MiniProgramPage)"],"names":[],"mappings":";;;;;;;;;;;;AACA,GAAG,WAAW,eAAe;"}
