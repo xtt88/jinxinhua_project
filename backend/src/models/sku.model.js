@@ -61,9 +61,49 @@ function formatSkuRow(row) {
   };
 }
 
-function computeAttributesHash(attributeKeys, attributes) {
-  const joined = attributeKeys.map((key) => String(attributes[key])).join("|");
+function computeAttributesHash(attributes) {
+  const sortedKeys = Object.keys(attributes).sort();
+  const joined = sortedKeys.map((key) => String(attributes[key])).join("|");
   return crypto.createHash("sha256").update(joined).digest("hex");
+}
+
+function validateAttributesAgainstSchema(schemaKeys, attributes) {
+  if (
+    attributes === undefined ||
+    attributes === null ||
+    typeof attributes !== "object" ||
+    Array.isArray(attributes)
+  ) {
+    return { ok: false, message: "attributes 必须为 JSON 对象" };
+  }
+
+  const keys = Array.isArray(schemaKeys) ? schemaKeys : [];
+  if (keys.length === 0) {
+    return { ok: true, value: attributes };
+  }
+
+  const actualKeys = Object.keys(attributes);
+  const actualSet = new Set(actualKeys);
+
+  const missing = keys.filter((key) => !actualSet.has(key));
+  const emptyValues = keys.filter((key) => {
+    const value = attributes[key];
+    return value === undefined || value === null || String(value).trim() === "";
+  });
+
+  const problems = [];
+  if (missing.length > 0) {
+    problems.push(`缺少规格: ${missing.join(", ")}`);
+  }
+  if (emptyValues.length > 0) {
+    problems.push(`规格值不能为空: ${emptyValues.join(", ")}`);
+  }
+
+  if (problems.length > 0) {
+    return { ok: false, message: problems.join("；") };
+  }
+
+  return { ok: true, value: attributes };
 }
 
 function validateAttributesAgainstKeys(attributeKeys, attributes) {
@@ -196,6 +236,14 @@ async function create(data) {
     );
 
     await syncMinPrice(data.product_id, conn);
+
+    const productModel = require("./product.model");
+    await productModel.mergeAttributeKeys(
+      data.product_id,
+      Object.keys(data.attributes || {}),
+      conn
+    );
+
     await conn.commit();
 
     return findById(result.insertId);
@@ -351,5 +399,6 @@ module.exports = {
   parseAttributes,
   parseImages,
   computeAttributesHash,
+  validateAttributesAgainstSchema,
   validateAttributesAgainstKeys,
 };
