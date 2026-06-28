@@ -8831,6 +8831,20 @@ function __awaiter(thisArg, _arguments, P, generator) {
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
 }
+function __values(o2) {
+  var s2 = typeof Symbol === "function" && Symbol.iterator, m2 = s2 && o2[s2], i2 = 0;
+  if (m2)
+    return m2.call(o2);
+  if (o2 && typeof o2.length === "number")
+    return {
+      next: function() {
+        if (o2 && i2 >= o2.length)
+          o2 = void 0;
+        return { value: o2 && o2[i2++], done: !o2 };
+      }
+    };
+  throw new TypeError(s2 ? "Object is not iterable." : "Symbol.iterator is not defined.");
+}
 function __read(o2, n2) {
   var m2 = typeof Symbol === "function" && o2[Symbol.iterator];
   if (!m2)
@@ -19079,7 +19093,7 @@ const pages = [
     path: "pages/productlist/index",
     style: new UTSJSONObject({
       navigationStyle: "custom",
-      navigationBarTitleText: "分类",
+      navigationBarTitleText: "商城",
       disableScroll: true
     })
   }),
@@ -23173,6 +23187,7 @@ exports.UTSJSONObject = UTSJSONObject;
 exports.UniError = UniError$1;
 exports.__awaiter = __awaiter;
 exports.__read = __read;
+exports.__values = __values;
 exports._export_sfc = _export_sfc;
 exports.computed = computed;
 exports.createPinia = createPinia;
