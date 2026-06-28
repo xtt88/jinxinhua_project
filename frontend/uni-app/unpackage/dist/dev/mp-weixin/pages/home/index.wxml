@@ -1,0 +1,1 @@
+<view style="{{'--status-bar-height:' + b + ';' + (virtualHostStyle || '')}}" id="{{a}}" change:eS="{{uV.sS}}" eS="{{$eS[a]}}" change:eA="{{uV.sA}}" eA="{{$eA[a]}}" class="{{['container', c]}}" hidden="{{virtualHostHidden || false}}"><text>首页</text></view><wxs src="/common/uniView.wxs" module="uV"/>

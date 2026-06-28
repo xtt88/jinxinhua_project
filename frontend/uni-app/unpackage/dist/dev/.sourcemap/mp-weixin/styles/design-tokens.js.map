@@ -1,0 +1,1 @@
+{"version":3,"file":"design-tokens.js","sources":["styles/design-tokens.js"],"sourcesContent":["/** JS 侧设计令牌（与 styles/design-tokens.scss / DESIGN.md 同步） */\r\nexport const DS_OUTLINE = \"#717786\";\r\n"],"names":[],"mappings":";AACY,MAAC,aAAa;;"}
