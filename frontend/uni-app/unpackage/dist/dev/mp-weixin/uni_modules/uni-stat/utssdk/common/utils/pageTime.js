@@ -93,4 +93,3 @@ exports.get_time = get_time;
 exports.get_total_visit_count = get_total_visit_count;
 exports.set_first_time = set_first_time;
 exports.set_page_residence_time = set_page_residence_time;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/utils/pageTime.js.map

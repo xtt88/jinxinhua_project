@@ -32,4 +32,3 @@ class ReportFailImpl extends common_vendor.UniError {
   }
 }
 exports.ReportFailImpl = ReportFailImpl;
-//# sourceMappingURL=../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/unierror.js.map

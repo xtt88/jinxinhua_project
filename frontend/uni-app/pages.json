@@ -4,8 +4,7 @@
 		"path": "pages/productlist/index",
 		"style": {
 		  "navigationStyle": "custom",
-		  "navigationBarTitleText": "商城",
-		  "disableScroll": true
+		  "navigationBarTitleText": "商城"
 		}
 	  },
 	  {
@@ -17,13 +16,39 @@
 	  {
 		"path": "pages/cart/index",
 		"style": {
-		  "navigationBarTitleText": "购物车"
+		  "navigationStyle": "custom",
+		  "navigationBarTitleText": "购物车",
+		  "disableScroll": true
+		}
+	  },
+	  {
+		"path": "pages/cart/confirm/index",
+		"style": {
+		  "navigationStyle": "custom",
+		  "navigationBarTitleText": "确认订单"
 		}
 	  },
 	  {
 		"path": "pages/order/index",
 		"style": {
-		  "navigationBarTitleText": "订单"
+		  "navigationStyle": "custom",
+		  "navigationBarTitleText": "订单",
+		  "disableScroll": true
+		}
+	  },
+	  {
+		"path": "pages/order/search/index",
+		"style": {
+		  "navigationStyle": "custom",
+		  "navigationBarTitleText": "搜索订单",
+		  "disableScroll": true
+		}
+	  },
+	  {
+		"path": "pages/product/detail/index",
+		"style": {
+		  "navigationStyle": "custom",
+		  "navigationBarTitleText": "商品详情"
 		}
 	  },
 	  {
@@ -42,7 +67,7 @@
 	},
 	"tabBar": {
 	  "color": "#999999",
-	  "selectedColor": "#FF5500",
+	  "selectedColor": "#0058bc",
 	  "borderStyle": "black",
 	  "backgroundColor": "#FFFFFF",
 	  "list": [
@@ -52,7 +77,7 @@
 		},
 		{
 		  "pagePath": "pages/productlist/index",
-		  "text": "分类"
+		  "text": "商城"
 		},
 		{
 		  "pagePath": "pages/cart/index",

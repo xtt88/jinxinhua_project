@@ -105,4 +105,3 @@ exports.configureRequest = configureRequest;
 exports.getTokenStorageKey = getTokenStorageKey;
 exports.request = request;
 exports.setUnauthorizedHandler = setUnauthorizedHandler;
-//# sourceMappingURL=../../.sourcemap/mp-weixin/utils/request.js.map

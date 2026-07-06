@@ -11,7 +11,10 @@ if (!Math) {
   "./pages/productlist/index.js";
   "./pages/home/index.js";
   "./pages/cart/index.js";
+  "./pages/cart/confirm/index.js";
   "./pages/order/index.js";
+  "./pages/order/search/index.js";
+  "./pages/product/detail/index.js";
   "./pages/user/index.js";
   "./workers/helloWorkerTask.js";
   "./workers/sendableTransferWorker.js";
@@ -23,16 +26,16 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     common_vendor.onLaunch((res) => {
       store_index.updateGlobalData("launchOptions", res);
       store_index.setLifeCycleNum(store_index.state.lifeCycleNum + 1e3);
-      common_vendor.index.__f__("log", "at App.uvue:13", "App Launch");
+      console.log("App Launch");
       uni_modules_uniStat_utssdk_index.report(new uni_modules_uniStat_utssdk_interface.ReportOptions({
         complete: null,
         name: "uni-app-launch",
         options: res,
         success(res_data) {
-          common_vendor.index.__f__("log", "at App.uvue:31", res_data);
+          console.log(res_data);
         },
         fail(err) {
-          common_vendor.index.__f__("log", "at App.uvue:33", err);
+          console.log(err);
         }
       }));
       store_index.checkSystemTheme();
@@ -76,52 +79,52 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         });
       }
       store_index.setLifeCycleNum(store_index.state.lifeCycleNum + 100);
-      common_vendor.index.__f__("log", "at App.uvue:106", "App Show");
+      console.log("App Show");
       uni_modules_uniStat_utssdk_index.report(new uni_modules_uniStat_utssdk_interface.ReportOptions({
         options: null,
         complete: null,
         name: "uni-app-show",
         success(res_data) {
-          common_vendor.index.__f__("log", "at App.uvue:113", res_data);
+          console.log(res_data);
         },
         fail(err) {
-          common_vendor.index.__f__("log", "at App.uvue:115", err);
+          console.log(err);
         }
       }));
     });
     common_vendor.onAppHide(() => {
       store_index.setLifeCycleNum(store_index.state.lifeCycleNum - 100);
-      common_vendor.index.__f__("log", "at App.uvue:123", "App Hide");
+      console.log("App Hide");
       uni_modules_uniStat_utssdk_index.report(new uni_modules_uniStat_utssdk_interface.ReportOptions({
         options: null,
         complete: null,
         name: "uni-app-hide",
         success(res) {
-          common_vendor.index.__f__("log", "at App.uvue:130", res);
+          console.log(res);
         },
         fail(err) {
-          common_vendor.index.__f__("log", "at App.uvue:132", err);
+          console.log(err);
         }
       }));
     });
     common_vendor.onError((err = null) => {
-      common_vendor.index.__f__("log", "at App.uvue:161", "App Error", err);
+      console.log("App Error", err);
       store_index.setLifeCycleNum(store_index.state.lifeCycleNum + 100);
       uni_modules_uniStat_utssdk_index.report(new uni_modules_uniStat_utssdk_interface.ReportOptions({
         complete: null,
         name: "uni-app-error",
         options: err,
         success(res) {
-          common_vendor.index.__f__("log", "at App.uvue:169", res);
+          console.log(res);
         },
         fail(err2) {
-          common_vendor.index.__f__("log", "at App.uvue:171", err2);
+          console.log(err2);
         }
       }));
     });
     const increaseLifeCycleNum = () => {
       store_index.setLifeCycleNum(store_index.state.lifeCycleNum + 100);
-      common_vendor.index.__f__("log", "at App.uvue:178", "App increaseLifeCycleNum");
+      console.log("App increaseLifeCycleNum");
     };
     __expose({
       increaseLifeCycleNum
@@ -148,4 +151,3 @@ function createApp() {
 }
 createApp().app.mount("#app");
 exports.createApp = createApp;
-//# sourceMappingURL=../.sourcemap/mp-weixin/app.js.map

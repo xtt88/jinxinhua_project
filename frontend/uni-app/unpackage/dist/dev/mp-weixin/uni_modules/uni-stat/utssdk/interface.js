@@ -1171,4 +1171,3 @@ exports.StatDefault = StatDefault$1;
 exports.TitleConfigParams = TitleConfigParams$1;
 exports.UniStatCollectItemsOptions = UniStatCollectItemsOptions$1;
 exports.UniStatOptions = UniStatOptions$1;
-//# sourceMappingURL=../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/interface.js.map

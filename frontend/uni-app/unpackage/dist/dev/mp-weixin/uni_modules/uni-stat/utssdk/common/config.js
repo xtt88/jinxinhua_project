@@ -70,4 +70,3 @@ exports.STAT_VERSION = STAT_VERSION;
 exports.device = device;
 exports.sys = sys;
 exports.sysAppBase = sysAppBase;
-//# sourceMappingURL=../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/config.js.map

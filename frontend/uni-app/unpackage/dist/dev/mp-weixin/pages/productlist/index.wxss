@@ -29,6 +29,7 @@
  * Design tokens from frontend/uni-app/DESIGN.md — do not hardcode colors elsewhere.
  */
 /* Colors */
+/* Component sizes */
 /* Typography */
 /* Spacing */
 /* Border radius */
@@ -264,8 +265,14 @@ page .sidebar-item.data-v-db0b42ae {
   background-color: #ffffff;
   transition: background-color 0.2s ease;
 }
+page .sidebar-item--level2.data-v-db0b42ae {
+  padding-left: 24rpx;
+}
 page .sidebar-item--active.data-v-db0b42ae {
   background-color: #f6f3f2;
+}
+page .sidebar-item--pressed.data-v-db0b42ae {
+  background-color: #f0eded;
 }
 page .sidebar-item__indicator.data-v-db0b42ae {
   position: absolute;
@@ -284,12 +291,20 @@ page .sidebar-item__indicator--active.data-v-db0b42ae {
   transform: scaleY(1);
 }
 page .sidebar-item__text.data-v-db0b42ae {
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 20px;
-  color: #414755;
   text-align: center;
   transition: color 0.2s ease, font-weight 0.2s ease;
+}
+page .sidebar-item__text--level1.data-v-db0b42ae {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #414755;
+}
+page .sidebar-item__text--level2.data-v-db0b42ae {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: #414755;
 }
 page .sidebar-item__text--active.data-v-db0b42ae {
   font-weight: 600;

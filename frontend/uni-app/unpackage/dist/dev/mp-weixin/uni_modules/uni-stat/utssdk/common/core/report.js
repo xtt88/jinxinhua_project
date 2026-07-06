@@ -687,7 +687,7 @@ class Report {
     uni_modules_uniStat_utssdk_common_utils_db.dbSet("__UNI__STAT__DATA", statDataStr);
     if (statConfig.debug) {
       const statJSON = uni_modules_uniStat_utssdk_common_utils_index.Map2Json(uniStatData);
-      common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/core/report.uts:622", "=== 统计待上传队列数据 :", statJSON);
+      console.log("=== 统计待上传队列数据 :", statJSON);
     }
     const stat_data = uni_modules_uniStat_utssdk_common_utils_index.handle_data(uniStatData);
     let optionsData = new uni_modules_uniStat_utssdk_interface.RequestData(
@@ -739,7 +739,7 @@ class Report {
     uni_modules_uniStat_utssdk_common_utils_pageTime.set_page_residence_time();
     if (statConfig.debug) {
       const statJSON = uni_modules_uniStat_utssdk_common_utils_index.Map2Json(uniStatData);
-      common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/core/report.uts:701", "=== 统计待上传队列数据 :", statJSON);
+      console.log("=== 统计待上传队列数据 :", statJSON);
     }
     const stat_data = uni_modules_uniStat_utssdk_common_utils_index.handle_data(uniStatData);
     let optionsData = new uni_modules_uniStat_utssdk_interface.RequestData(
@@ -762,14 +762,13 @@ class Report {
       });
       uniCloudObj.report(options).then(() => {
         if (statConfig.debug) {
-          common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/core/report.uts:751", `=== 统计队列数据上报 :`, options);
+          console.log(`=== 统计队列数据上报 :`, options);
         }
       }).catch((err = null) => {
-        common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/core/report.uts:765", "=== 统计上报错误 :", common_vendor.UTS.JSON.stringify(err));
+        console.log("=== 统计上报错误 :", common_vendor.UTS.JSON.stringify(err));
       });
     }
   }
 }
 Report.uniCloudInstance = null;
 exports.Report = Report;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/core/report.js.map

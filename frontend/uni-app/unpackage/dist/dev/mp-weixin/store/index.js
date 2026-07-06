@@ -241,4 +241,3 @@ exports.checkSystemTheme = checkSystemTheme;
 exports.setLifeCycleNum = setLifeCycleNum;
 exports.state = state;
 exports.updateGlobalData = updateGlobalData;
-//# sourceMappingURL=../../.sourcemap/mp-weixin/store/index.js.map

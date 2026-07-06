@@ -19,7 +19,22 @@ $ds-primary: #0058bc;
 $ds-on-primary: #ffffff;
 $ds-secondary-container: #e32322;
 $ds-on-secondary-container: #fffbff;
+$ds-tertiary: #9e3d00;
+$ds-on-tertiary: #ffffff;
+$ds-tertiary-container: #c64f00;
 $ds-background: #fbf9f8;
+
+/* Component sizes */
+$ds-cart-item-height: 140px;
+$ds-tabbar-height: 50px;
+$ds-tabbar-font-size: 22px;
+$ds-tabbar-line-height: 24px;
+$ds-footer-bar-height: 44px;
+$ds-detail-action-bar-height: 56px;
+$ds-detail-action-btn-height: 40px;
+$ds-detail-nav-btn-size: 36px;
+$ds-detail-delivery-bar-height: 40px;
+$ds-detail-content-block-height: 120px;
 
 /* Typography */
 $ds-font-nav-title-size: 20px;
@@ -58,6 +73,7 @@ $ds-card-inner-padding: 16px;
 $ds-rounded-default: 0.5rem;
 $ds-rounded-lg: 1rem;
 $ds-rounded-full: 9999px;
+$ds-detail-banner-radius: $ds-rounded-lg;
 
 /* Layout */
 $ds-category-active-bar-width: 3px;

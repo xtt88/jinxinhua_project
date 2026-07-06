@@ -36,4 +36,3 @@ class HelloWorkerTask extends WorkerTaskImpl {
   }
 }
 new HelloWorkerTask().entry();
-//# sourceMappingURL=../../.sourcemap/mp-weixin/workers/helloWorkerTask.js.map

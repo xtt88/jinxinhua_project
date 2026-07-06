@@ -13,4 +13,3 @@ function setupPinia(app) {
   return pinia;
 }
 exports.setupPinia = setupPinia;
-//# sourceMappingURL=../../.sourcemap/mp-weixin/plugins/pinia-auth.js.map

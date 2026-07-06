@@ -22,4 +22,3 @@ class SendableTransferWorker extends WorkerTaskImpl {
   }
 }
 new SendableTransferWorker().entry();
-//# sourceMappingURL=../../.sourcemap/mp-weixin/workers/sendableTransferWorker.js.map

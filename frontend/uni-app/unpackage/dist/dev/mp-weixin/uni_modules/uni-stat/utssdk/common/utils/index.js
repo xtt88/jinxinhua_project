@@ -54,11 +54,11 @@ function Log(data, type = false) {
       break;
   }
   if (type) {
-    common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/utils/index.uts:87", `=== 统计队列数据上报 :`, logData);
+    console.log(`=== 统计队列数据上报 :`, logData);
     return null;
   }
   if (msg_type != "") {
-    common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/utils/index.uts:94", `=== 统计数据采集：${msg_type} :`, logData);
+    console.log(`=== 统计数据采集：${msg_type} :`, logData);
   }
 }
 function Map2String(statData) {
@@ -132,4 +132,3 @@ exports.Map2Json = Map2Json;
 exports.Map2String = Map2String;
 exports.Serialize = Serialize;
 exports.handle_data = handle_data;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/utils/index.js.map

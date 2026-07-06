@@ -35,4 +35,3 @@ function dbRemove(name) {
 exports.dbGet = dbGet;
 exports.dbRemove = dbRemove;
 exports.dbSet = dbSet;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/utils/db.js.map

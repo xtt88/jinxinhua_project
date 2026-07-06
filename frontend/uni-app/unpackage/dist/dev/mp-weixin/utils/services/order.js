@@ -1,0 +1,472 @@
+"use strict";
+require("../../common/vendor.js");
+const utils_mock_tradeStorage = require("../mock/trade-storage.js");
+const utils_services_product = require("./product.js");
+const utils_services_cart = require("./cart.js");
+const ORDER_ADDRESS_SELECT_KEY = "order_confirm_selected_address_id";
+const OrderStatus = {
+  PENDING_PAYMENT: 0,
+  PAID: 1,
+  SHIPPED: 2,
+  COMPLETED: 3,
+  CANCELLED: 4,
+  REFUNDING: 5,
+  REFUNDED: 6
+};
+const ORDER_STATUS_TABS = [
+  { key: "all", label: "全部", statuses: null },
+  {
+    key: "pending_payment",
+    label: "待付款",
+    statuses: [OrderStatus.PENDING_PAYMENT]
+  },
+  { key: "pending_ship", label: "待发货", statuses: [OrderStatus.PAID] },
+  { key: "pending_receive", label: "待收货", statuses: [OrderStatus.SHIPPED] },
+  {
+    key: "refund",
+    label: "退款",
+    statuses: [OrderStatus.REFUNDING, OrderStatus.REFUNDED]
+  },
+  { key: "closed", label: "已关闭", statuses: [OrderStatus.CANCELLED] }
+];
+const ORDER_FILTER_OPTIONS = [
+  { value: OrderStatus.PENDING_PAYMENT, label: "待付款" },
+  { value: OrderStatus.PAID, label: "待发货" },
+  { value: OrderStatus.SHIPPED, label: "待收货" },
+  { value: OrderStatus.COMPLETED, label: "交易成功" },
+  { value: OrderStatus.CANCELLED, label: "交易关闭" },
+  { value: OrderStatus.REFUNDING, label: "退款中" },
+  { value: OrderStatus.REFUNDED, label: "已退款" }
+];
+function getOrderStatusLabel(status) {
+  switch (Number(status)) {
+    case OrderStatus.PENDING_PAYMENT:
+      return "待付款";
+    case OrderStatus.PAID:
+      return "待发货";
+    case OrderStatus.SHIPPED:
+      return "待收货";
+    case OrderStatus.COMPLETED:
+      return "交易成功";
+    case OrderStatus.CANCELLED:
+      return "交易关闭";
+    case OrderStatus.REFUNDING:
+    case OrderStatus.REFUNDED:
+      return "退款";
+    default:
+      return "未知";
+  }
+}
+function resolveProductSnapCover(snap) {
+  if (!snap)
+    return "";
+  const images = snap.main_images;
+  if (Array.isArray(images) && images.length > 0) {
+    return images[0];
+  }
+  if (typeof images === "string" && images) {
+    try {
+      const parsed = JSON.parse(images);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed[0];
+      }
+    } catch {
+      return images;
+    }
+  }
+  return "";
+}
+function resolveProductTitle(snap) {
+  if (!snap)
+    return "";
+  const brand = snap.brand_name || "";
+  const name = snap.product_name || snap.name || "";
+  if (brand && name)
+    return `${brand} ${name}`;
+  return brand || name;
+}
+function resolveSkuText(item) {
+  const snap = (item == null ? void 0 : item.product_snap) || {};
+  if (snap.sku_label) {
+    return snap.sku_label;
+  }
+  if (Array.isArray(snap.sku_specs) && snap.sku_specs.length > 0) {
+    return snap.sku_specs.map((row) => `${row.key}: ${row.value}`).join(" | ");
+  }
+  const qty = Number(item == null ? void 0 : item.quantity) || 1;
+  return `数量: ${qty}`;
+}
+function normalizeOrderRow(raw) {
+  const items = Array.isArray(raw.items) ? raw.items : [];
+  const firstItem = items[0] || null;
+  const snap = (firstItem == null ? void 0 : firstItem.product_snap) || null;
+  return {
+    ...raw,
+    items,
+    first_item: firstItem,
+    product_id: (firstItem == null ? void 0 : firstItem.product_id) || null,
+    product_title: resolveProductTitle(snap),
+    cover_img: resolveProductSnapCover(snap),
+    sku_text: firstItem ? resolveSkuText(firstItem) : "",
+    unit_price: (firstItem == null ? void 0 : firstItem.unit_price) ?? raw.pay_amount ?? raw.total_amount ?? 0,
+    quantity: (firstItem == null ? void 0 : firstItem.quantity) ?? 1
+  };
+}
+function filterOrders(list, { tabKey, statusFilters, keyword }) {
+  let result = [...list];
+  const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
+  if (tab == null ? void 0 : tab.statuses) {
+    result = result.filter((row) => tab.statuses.includes(Number(row.status)));
+  }
+  if (Array.isArray(statusFilters) && statusFilters.length > 0) {
+    const set = new Set(statusFilters.map(Number));
+    result = result.filter((row) => set.has(Number(row.status)));
+  }
+  const kw = (keyword || "").trim().toLowerCase();
+  if (kw) {
+    result = result.filter((row) => {
+      const title = (row.product_title || "").toLowerCase();
+      const orderNo = (row.order_no || "").toLowerCase();
+      return title.includes(kw) || orderNo.includes(kw);
+    });
+  }
+  return result;
+}
+function paginate(list, page, pageSize) {
+  const start = (page - 1) * pageSize;
+  const slice = list.slice(start, start + pageSize);
+  return {
+    list: slice.map(normalizeOrderRow),
+    total: list.length,
+    page,
+    pageSize
+  };
+}
+const mockAddresses = [
+  {
+    id: 1,
+    name: "王大明",
+    phone: "13888888888",
+    province: "上海市",
+    city: "上海市",
+    district: "浦东新区",
+    detail: "张江高科技园区博云路2号 浦东软件园",
+    is_default: true
+  },
+  {
+    id: 2,
+    name: "李小红",
+    phone: "13912345678",
+    province: "北京市",
+    city: "北京市",
+    district: "海淀区",
+    detail: "中关村大街1号",
+    is_default: false
+  }
+];
+async function fetchOrderList(params = {}) {
+  const page = Math.max(1, Number(params.page) || 1);
+  const pageSize = Math.min(20, Math.max(1, Number(params.pageSize) || 20));
+  const tabKey = params.tabKey || "all";
+  const statusFilters = params.statusFilters || [];
+  const keyword = params.keyword || "";
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
+  const filtered = filterOrders(mockOrders, { tabKey, statusFilters, keyword });
+  return paginate(filtered, page, pageSize);
+}
+const DEFAULT_SHOP = {
+  id: 1,
+  name: "精品3C数码馆"
+};
+function maskPhone(phone) {
+  const str = String(phone || "");
+  if (str.length < 7)
+    return str;
+  return str.replace(/(\d{3})\d{4}(\d{4})/, "$1****$2");
+}
+function buildFullAddress(address) {
+  if (!address)
+    return "";
+  return [address.province, address.city, address.district, address.detail].filter(Boolean).join("");
+}
+function buildSkuLabel(sku) {
+  if (!(sku == null ? void 0 : sku.attributes) || typeof sku.attributes !== "object") {
+    return "";
+  }
+  return Object.entries(sku.attributes).map(([key, value]) => `${key}: ${value}`).join(" | ");
+}
+async function fetchAddressList() {
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  return mockAddresses.map((row) => ({ ...row }));
+}
+function resolveAddressById(addressId) {
+  if (!addressId)
+    return null;
+  return mockAddresses.find((row) => row.id === Number(addressId)) || null;
+}
+function resolveDefaultAddress() {
+  return mockAddresses.find((row) => row.is_default) || mockAddresses[0] || null;
+}
+function normalizePreviewItemFromCart(cartItem) {
+  const originalUnitPrice = Number(cartItem.min_price) || 0;
+  const discountRate = 0.1;
+  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  const quantity = Math.max(1, Number(cartItem.quantity) || 1);
+  return {
+    product_id: cartItem.product_id,
+    sku_id: cartItem.sku_id ?? null,
+    cart_id: cartItem.id,
+    quantity,
+    title: resolveProductTitle({
+      brand_name: cartItem.brand_name,
+      product_name: cartItem.product_name
+    }),
+    cover_img: cartItem.cover_img || utils_services_cart.resolveCoverImg(cartItem) || "",
+    sku_label: cartItem.sku_label || "",
+    original_unit_price: originalUnitPrice,
+    pay_unit_price: payUnitPrice,
+    original_subtotal: originalUnitPrice * quantity,
+    pay_subtotal: payUnitPrice * quantity
+  };
+}
+function buildPreviewResult(items, addressId, shippingHours = 1) {
+  const freight = 0;
+  const totalAmount = items.reduce((sum, row) => sum + row.original_subtotal, 0);
+  const paySubtotal = items.reduce((sum, row) => sum + row.pay_subtotal, 0);
+  const payAmount = paySubtotal + freight;
+  const discount = totalAmount - paySubtotal;
+  const totalQuantity = items.reduce((sum, row) => sum + row.quantity, 0);
+  const address = resolveAddressById(addressId) || resolveDefaultAddress();
+  return {
+    address,
+    shop: {
+      ...DEFAULT_SHOP
+    },
+    items,
+    delivery: {
+      type: "快递 免邮",
+      eta_text: `预计${shippingHours}小时内发货`,
+      eta_hours: shippingHours
+    },
+    price: {
+      total_amount: totalAmount,
+      freight,
+      discount,
+      pay_amount: payAmount
+    },
+    total_quantity: totalQuantity
+  };
+}
+async function fetchOrderPreviewFromCart(cartIds, addressId) {
+  const ids = (Array.isArray(cartIds) ? cartIds : []).map(Number).filter(Boolean);
+  if (ids.length === 0) {
+    return Promise.reject(new Error("缺少购物车商品"));
+  }
+  const list = await utils_services_cart.fetchCartList();
+  const idSet = new Set(ids);
+  const cartItems = list.filter((row) => idSet.has(row.id));
+  if (cartItems.length === 0) {
+    return Promise.reject(new Error("购物车商品不存在"));
+  }
+  if (cartItems.length !== ids.length) {
+    return Promise.reject(new Error("部分购物车商品已失效"));
+  }
+  for (const item of cartItems) {
+    if (utils_services_cart.getCartItemStatus(item) !== "normal") {
+      const name = item.product_name || "商品";
+      return Promise.reject(new Error(`${name} 不可购买`));
+    }
+  }
+  const items = cartItems.map((cartItem) => ({
+    ...normalizePreviewItemFromCart(cartItem),
+    cart_id: cartItem.id
+  }));
+  return buildPreviewResult(items, addressId, 1);
+}
+function normalizePreviewItem(product, sku, quantity) {
+  const originalUnitPrice = Number((sku == null ? void 0 : sku.price) ?? product.min_price) || 0;
+  const discountRate = 0.1;
+  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  const coverImages = Array.isArray(sku == null ? void 0 : sku.images) && sku.images.length > 0 ? sku.images : Array.isArray(product.cover_images) && product.cover_images.length > 0 ? product.cover_images : Array.isArray(product.main_images) ? product.main_images : [];
+  return {
+    product_id: product.id,
+    sku_id: (sku == null ? void 0 : sku.id) ?? null,
+    quantity,
+    title: resolveProductTitle({
+      brand_name: product.brand_name,
+      product_name: product.product_name
+    }),
+    cover_img: coverImages[0] || "",
+    sku_label: buildSkuLabel(sku),
+    original_unit_price: originalUnitPrice,
+    pay_unit_price: payUnitPrice,
+    original_subtotal: originalUnitPrice * quantity,
+    pay_subtotal: payUnitPrice * quantity
+  };
+}
+function buildOrderPreviewFromCartItems(cartItems, addressId = null) {
+  const items = cartItems.map((row) => normalizePreviewItemFromCart(row));
+  return buildPreviewResult(items, addressId, 1);
+}
+async function fetchOrderPreview(params = {}) {
+  const addressId = params.address_id != null ? Number(params.address_id) : null;
+  const cartIds = Array.isArray(params.cart_ids) ? params.cart_ids : params.cart_ids ? String(params.cart_ids).split(",").map(Number).filter(Boolean) : [];
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  if (cartIds.length > 0) {
+    return fetchOrderPreviewFromCart(cartIds, addressId);
+  }
+  const productId = Number(params.product_id);
+  const skuId = Number(params.sku_id);
+  const quantity = Math.max(1, Number(params.num ?? params.quantity) || 1);
+  if (!productId) {
+    return Promise.reject(new Error("缺少商品 ID"));
+  }
+  const product = await utils_services_product.fetchProductDetail(productId);
+  const skus = Array.isArray(product.skus) ? product.skus : [];
+  const sku = skuId ? skus.find((row) => row.id === skuId) : skus[0];
+  if (skuId && !sku) {
+    return Promise.reject(new Error("所选规格不存在"));
+  }
+  if (sku && sku.stock <= 0) {
+    return Promise.reject(new Error("所选规格缺货"));
+  }
+  const item = normalizePreviewItem(product, sku, quantity);
+  const shippingHours = Number(product.shipping_hours) || 1;
+  return buildPreviewResult([item], addressId, shippingHours);
+}
+function findCartItemForOrderRow(cartItems, row) {
+  if (row.cart_id != null) {
+    return cartItems.find((item) => item.id === Number(row.cart_id)) || null;
+  }
+  const productId = Number(row.product_id);
+  const skuId = row.sku_id != null ? Number(row.sku_id) : null;
+  return cartItems.find(
+    (item) => item.product_id === productId && (item.sku_id ?? null) === (skuId ?? null)
+  ) || null;
+}
+function buildProductSnapFromSources(previewRow, cartItem) {
+  var _a;
+  if (!cartItem) {
+    const titleParts = (previewRow.title || "").split(" ");
+    return {
+      brand_name: titleParts[0] || "",
+      product_name: titleParts.slice(1).join(" ") || previewRow.title || "",
+      min_price: previewRow.pay_unit_price,
+      main_images: previewRow.cover_img ? [previewRow.cover_img] : [],
+      sku_label: previewRow.sku_label || ""
+    };
+  }
+  return {
+    brand_name: cartItem.brand_name || "",
+    product_name: cartItem.product_name || previewRow.title || "",
+    min_price: previewRow.pay_unit_price,
+    main_images: ((_a = cartItem.main_images) == null ? void 0 : _a.length) ? cartItem.main_images : previewRow.cover_img ? [previewRow.cover_img] : [],
+    sku_label: previewRow.sku_label || cartItem.sku_label || ""
+  };
+}
+function buildOrderPreviewFromPayloadItems(orderItems, addressId) {
+  const cartItems = utils_mock_tradeStorage.loadMockCart();
+  const matchedCartItems = orderItems.map((row) => {
+    const cartItem = findCartItemForOrderRow(cartItems, row);
+    if (!cartItem) {
+      throw new Error("订单商品必须来自购物车");
+    }
+    return cartItem;
+  });
+  return buildOrderPreviewFromCartItems(matchedCartItems, addressId);
+}
+async function createOrder(payload) {
+  var _a;
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  if (items.length === 0) {
+    return Promise.reject(new Error("订单商品不能为空"));
+  }
+  const orderItems = payload.items;
+  let preview;
+  let sourceCartItems = [];
+  try {
+    preview = buildOrderPreviewFromPayloadItems(
+      orderItems,
+      payload.address_id
+    );
+    sourceCartItems = orderItems.map(
+      (row) => findCartItemForOrderRow(utils_mock_tradeStorage.loadMockCart(), row)
+    );
+  } catch {
+    if (orderItems.length === 1 && !orderItems[0].cart_id) {
+      preview = await fetchOrderPreview({
+        product_id: orderItems[0].product_id,
+        sku_id: orderItems[0].sku_id,
+        quantity: orderItems[0].quantity,
+        address_id: payload.address_id
+      });
+    } else {
+      return Promise.reject(new Error("订单商品必须来自购物车"));
+    }
+  }
+  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
+  const nextId = mockOrders.length > 0 ? Math.max(...mockOrders.map((row) => row.id)) + 1 : 1;
+  const order = {
+    id: nextId,
+    order_no: `JX${Date.now()}${String(nextId).padStart(3, "0")}`,
+    user_id: 1,
+    address_id: payload.address_id ?? ((_a = preview.address) == null ? void 0 : _a.id) ?? null,
+    address_snap: payload.address_snap || preview.address || null,
+    total_amount: preview.price.total_amount,
+    freight: preview.price.freight,
+    pay_amount: preview.price.pay_amount,
+    status: OrderStatus.PENDING_PAYMENT,
+    pay_time: null,
+    remark: payload.remark || null,
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+    items: preview.items.map((row, index) => ({
+      id: nextId * 10 + index,
+      order_id: nextId,
+      product_id: row.product_id,
+      quantity: row.quantity,
+      unit_price: row.pay_unit_price,
+      subtotal: row.pay_subtotal,
+      product_snap: buildProductSnapFromSources(row, sourceCartItems[index])
+    }))
+  };
+  mockOrders.unshift(order);
+  utils_mock_tradeStorage.saveMockOrders(mockOrders);
+  return order;
+}
+async function payOrder(orderId) {
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
+  const order = mockOrders.find((row) => row.id === Number(orderId));
+  if (!order) {
+    return Promise.reject(new Error("订单不存在"));
+  }
+  if (order.status !== OrderStatus.PENDING_PAYMENT) {
+    return Promise.reject(new Error("订单状态不可支付"));
+  }
+  order.status = OrderStatus.PAID;
+  order.pay_time = (/* @__PURE__ */ new Date()).toISOString();
+  order.updated_at = order.pay_time;
+  order.wx_pay_no = `WX${Date.now()}`;
+  utils_mock_tradeStorage.saveMockOrders(mockOrders);
+  return {
+    order_id: order.id,
+    order_no: order.order_no,
+    pay_amount: order.pay_amount,
+    status: order.status
+  };
+}
+exports.ORDER_ADDRESS_SELECT_KEY = ORDER_ADDRESS_SELECT_KEY;
+exports.ORDER_FILTER_OPTIONS = ORDER_FILTER_OPTIONS;
+exports.ORDER_STATUS_TABS = ORDER_STATUS_TABS;
+exports.buildFullAddress = buildFullAddress;
+exports.buildOrderPreviewFromCartItems = buildOrderPreviewFromCartItems;
+exports.createOrder = createOrder;
+exports.fetchAddressList = fetchAddressList;
+exports.fetchOrderList = fetchOrderList;
+exports.fetchOrderPreview = fetchOrderPreview;
+exports.getOrderStatusLabel = getOrderStatusLabel;
+exports.maskPhone = maskPhone;
+exports.payOrder = payOrder;

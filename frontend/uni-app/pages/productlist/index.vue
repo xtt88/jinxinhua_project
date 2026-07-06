@@ -8,31 +8,57 @@
       <scroll-view
         class="sidebar"
         scroll-y
-        :scroll-x="false"
-        :enhanced="true"
         :show-scrollbar="false"
       >
         <view v-if="categoryLoading" class="sidebar-loading">
           <text class="sidebar-loading__text">加载中...</text>
         </view>
+        <view v-else-if="categoryError" class="sidebar-loading">
+          <text class="sidebar-loading__text">{{ categoryError }}</text>
+        </view>
         <template v-else>
           <view
-            v-for="item in sidebarCategories"
-            :key="item.id"
-            class="sidebar-item"
-            :class="{ 'sidebar-item--active': item.id === selectedCategoryId }"
-            @tap="onCategorySelect(item)"
+            v-for="level1 in categoryTree"
+            :key="level1.id"
+            class="sidebar-group"
           >
             <view
-              class="sidebar-item__indicator"
-              :class="{ 'sidebar-item__indicator--active': item.id === selectedCategoryId }"
-            />
-            <text
-              class="sidebar-item__text"
-              :class="{ 'sidebar-item__text--active': item.id === selectedCategoryId }"
+              class="sidebar-item sidebar-item--level1"
+              hover-class="sidebar-item--pressed"
+              :class="{ 'sidebar-item--active': level1.id === selectedCategoryId }"
+              @tap.stop="onLevel1Select(level1)"
             >
-              {{ sidebarLabel(item) }}
-            </text>
+              <view
+                class="sidebar-item__indicator"
+                :class="{ 'sidebar-item__indicator--active': level1.id === selectedCategoryId }"
+              />
+              <text
+                class="sidebar-item__text sidebar-item__text--level1"
+                :class="{ 'sidebar-item__text--active': level1.id === selectedCategoryId }"
+              >
+                {{ level1.name }}
+              </text>
+            </view>
+            <view
+              v-for="child in level1.children"
+              v-show="expandedCategoryId === level1.id"
+              :key="child.id"
+              class="sidebar-item sidebar-item--level2"
+              hover-class="sidebar-item--pressed"
+              :class="{ 'sidebar-item--active': child.id === selectedCategoryId }"
+              @tap.stop="onLevel2Select(child)"
+            >
+              <view
+                class="sidebar-item__indicator"
+                :class="{ 'sidebar-item__indicator--active': child.id === selectedCategoryId }"
+              />
+              <text
+                class="sidebar-item__text sidebar-item__text--level2"
+                :class="{ 'sidebar-item__text--active': child.id === selectedCategoryId }"
+              >
+                {{ child.name }}
+              </text>
+            </view>
           </view>
         </template>
       </scroll-view>
@@ -145,6 +171,10 @@
               <text class="state-text">加载中...</text>
             </view>
 
+            <view v-else-if="loadError" class="state-box">
+              <text class="state-text">{{ loadError }}</text>
+            </view>
+
             <view
               v-else-if="!loading && filteredProducts.length === 0"
               class="state-box"
@@ -165,6 +195,7 @@
                     :key="product.id"
                     class="product-item"
                     hover-class="product-item--hover"
+                    @tap="onProductTap(product)"
                   >
                     <image
                       class="product-item__image"
@@ -213,6 +244,7 @@ const iconMutedColor = DS_OUTLINE;
 const iconDisabledColor = DS_OUTLINE;
 
 const categoryTree = ref([]);
+const expandedCategoryId = ref(null);
 const selectedCategoryId = ref(null);
 const searchKeyword = ref("");
 
@@ -221,8 +253,10 @@ const page = ref(1);
 const total = ref(0);
 
 const categoryLoading = ref(false);
+const categoryError = ref("");
 const loading = ref(false);
 const loadingMore = ref(false);
+const loadError = ref("");
 const allLoaded = ref(false);
 const filterPanelOpen = ref(false);
 
@@ -231,24 +265,21 @@ const filterDraft = ref(createEmptyFilters());
 
 let searchDebounceTimer = null;
 
-const sidebarCategories = computed(() => {
-  const list = [];
-  categoryTree.value.forEach((level1) => {
-    (level1.children || []).forEach((level2) => {
-      list.push({
-        ...level2,
-        parentName: level1.name,
-      });
-    });
-  });
-  return list;
-});
-
 const selectedCategory = computed(() => {
-  return (
-    sidebarCategories.value.find((item) => item.id === selectedCategoryId.value) ||
-    null
-  );
+  const id = selectedCategoryId.value;
+  if (id == null) return null;
+
+  for (const level1 of categoryTree.value) {
+    if (level1.id === id) {
+      return level1;
+    }
+    for (const level2 of level1.children || []) {
+      if (level2.id === id) {
+        return level2;
+      }
+    }
+  }
+  return null;
 });
 
 const isFilterEnabled = computed(() => selectedCategory.value?.level === 2);
@@ -341,16 +372,6 @@ function applyClientFilters(list, filters) {
   });
 }
 
-function sidebarLabel(item) {
-  const sameNameCount = sidebarCategories.value.filter(
-    (cat) => cat.name === item.name
-  ).length;
-  if (sameNameCount > 1) {
-    return `${item.parentName}·${item.name}`;
-  }
-  return item.name;
-}
-
 function formatPrice(cents) {
   const yuan = (Number(cents) || 0) / 100;
   const fixed = yuan % 1 === 0 ? yuan.toFixed(0) : yuan.toFixed(2);
@@ -376,6 +397,12 @@ function productTitle(product) {
   return brand || name;
 }
 
+function onProductTap(product) {
+  uni.navigateTo({
+    url: `/pages/product/detail/index?product_id=${product.id}`,
+  });
+}
+
 function initLayout() {
   const info = uni.getSystemInfoSync();
   statusBarHeight.value = info.statusBarHeight || 0;
@@ -389,16 +416,22 @@ function clearFilters() {
 
 async function loadCategories() {
   categoryLoading.value = true;
+  categoryError.value = "";
   try {
     const tree = await fetchCategoryTree();
     categoryTree.value = tree || [];
-    if (sidebarCategories.value.length > 0) {
-      selectedCategoryId.value = sidebarCategories.value[0].id;
+    if (categoryTree.value.length > 0) {
+      const first = categoryTree.value[0];
+      expandedCategoryId.value = first.id;
+      // 商品挂在二级分类下，默认选中第一个二级分类以正确请求列表
+      const firstChild = first.children?.[0];
+      selectedCategoryId.value = firstChild?.id ?? first.id;
       await resetAndLoadProducts();
     }
   } catch (err) {
+    categoryError.value = err.message || "分类加载失败";
     uni.showToast({
-      title: err.message || "分类加载失败",
+      title: categoryError.value,
       icon: "none",
     });
   } finally {
@@ -440,12 +473,14 @@ async function resetAndLoadProducts() {
   total.value = 0;
   sourceProducts.value = [];
   allLoaded.value = false;
+  loadError.value = "";
   loading.value = true;
   try {
     await fetchProductsPage(1, false);
   } catch (err) {
+    loadError.value = err.message || "商品加载失败";
     uni.showToast({
-      title: err.message || "商品加载失败",
+      title: loadError.value,
       icon: "none",
     });
   } finally {
@@ -468,7 +503,19 @@ async function loadMore() {
   }
 }
 
-function onCategorySelect(item) {
+function onLevel1Select(item) {
+  searchKeyword.value = "";
+  clearFilters();
+  expandedCategoryId.value = item.id;
+
+  const needReload = selectedCategoryId.value !== item.id;
+  selectedCategoryId.value = item.id;
+  if (needReload) {
+    resetAndLoadProducts();
+  }
+}
+
+function onLevel2Select(item) {
   if (selectedCategoryId.value === item.id) return;
   selectedCategoryId.value = item.id;
   searchKeyword.value = "";
@@ -834,8 +881,16 @@ onLoad(() => {
   transition: background-color 0.2s ease;
 }
 
+.sidebar-item--level2 {
+  padding-left: 24rpx;
+}
+
 .sidebar-item--active {
   background-color: $ds-surface-container-low;
+}
+
+.sidebar-item--pressed {
+  background-color: $ds-surface-container;
 }
 
 .sidebar-item__indicator {
@@ -857,12 +912,22 @@ onLoad(() => {
 }
 
 .sidebar-item__text {
-  font-size: $ds-font-category-size;
-  font-weight: $ds-font-category-inactive-weight;
-  line-height: $ds-font-category-line-height;
-  color: $ds-on-surface-variant;
   text-align: center;
   transition: color 0.2s ease, font-weight 0.2s ease;
+}
+
+.sidebar-item__text--level1 {
+  font-size: $ds-font-category-size;
+  font-weight: $ds-font-label-sm-weight;
+  line-height: $ds-font-category-line-height;
+  color: $ds-on-surface-variant;
+}
+
+.sidebar-item__text--level2 {
+  font-size: $ds-font-label-sm-size;
+  font-weight: $ds-font-category-inactive-weight;
+  line-height: $ds-font-label-sm-line-height;
+  color: $ds-on-surface-variant;
 }
 
 .sidebar-item__text--active {

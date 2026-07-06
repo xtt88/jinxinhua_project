@@ -22,4 +22,3 @@ const report = function(options) {
   });
 };
 exports.report = report;
-//# sourceMappingURL=../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/index.js.map

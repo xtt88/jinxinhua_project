@@ -3,7 +3,10 @@
     "pages/productlist/index",
     "pages/home/index",
     "pages/cart/index",
+    "pages/cart/confirm/index",
     "pages/order/index",
+    "pages/order/search/index",
+    "pages/product/detail/index",
     "pages/user/index"
   ],
   "window": {
@@ -15,7 +18,7 @@
   },
   "tabBar": {
     "color": "#999999",
-    "selectedColor": "#FF5500",
+    "selectedColor": "#0058bc",
     "borderStyle": "black",
     "backgroundColor": "#FFFFFF",
     "list": [
@@ -25,7 +28,7 @@
       },
       {
         "pagePath": "pages/productlist/index",
-        "text": "分类"
+        "text": "商城"
       },
       {
         "pagePath": "pages/cart/index",

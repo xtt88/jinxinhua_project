@@ -32,4 +32,3 @@ const uniStat = new common_vendor.UTSJSONObject({
   }
 });
 exports.uniStat = uniStat;
-//# sourceMappingURL=../../../.sourcemap/mp-weixin/uni_modules/uni-stat/plugin.js.map

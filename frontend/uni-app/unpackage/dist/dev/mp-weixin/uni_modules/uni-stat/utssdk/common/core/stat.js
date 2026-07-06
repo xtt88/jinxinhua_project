@@ -30,7 +30,7 @@ class Stat {
         uni_modules_uniStat_utssdk_common_core_report.Report.uniCloudInstance = common_vendor.yr.init(spaceData);
       } else {
         if (!Stat.no_space) {
-          common_vendor.index.__f__("log", "at uni_modules/uni-stat/utssdk/common/core/stat.uts:50", "\x1B[31m应用已集成uni统计，但未关联服务空间，请在uniCloud目录右键关联服务空间\x1B[0m");
+          console.log("\x1B[31m应用已集成uni统计，但未关联服务空间，请在uniCloud目录右键关联服务空间\x1B[0m");
           Stat.no_space = true;
         }
       }
@@ -246,4 +246,3 @@ Stat.__stat_instance = null;
 Stat.is_register = false;
 Stat.no_space = false;
 exports.Stat = Stat;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/core/stat.js.map

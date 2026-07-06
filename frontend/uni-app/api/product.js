@@ -1,1 +1,5 @@
-export { fetchCategoryTree, fetchProductList } from "@/utils/services/product.js";
+export {
+  fetchCategoryTree,
+  fetchProductList,
+  fetchProductDetail,
+} from "@/utils/services/product.js";

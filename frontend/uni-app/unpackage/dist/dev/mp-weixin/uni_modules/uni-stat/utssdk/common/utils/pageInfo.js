@@ -5,7 +5,7 @@ const uni_modules_uniStat_utssdk_common_config = require("../config.js");
 const uni_modules_uniStat_utssdk_common_utils_pageTime = require("./pageTime.js");
 const uni_modules_uniStat_utssdk_common_utils_db = require("./db.js");
 const uni_modules_uniStat_utssdk_common_utils_index = require("./index.js");
-var define_process_env_UNI_STAT_TITLE_JSON_default = { "pages/productlist/index": "分类", "pages/home/index": "首页", "pages/cart/index": "购物车", "pages/order/index": "订单", "pages/user/index": "我的" };
+var define_process_env_UNI_STAT_TITLE_JSON_default = { "pages/productlist/index": "商城", "pages/home/index": "首页", "pages/cart/index": "购物车", "pages/cart/confirm/index": "确认订单", "pages/order/index": "订单", "pages/order/search/index": "搜索订单", "pages/product/detail/index": "商品详情", "pages/user/index": "我的" };
 const APPID = uni_modules_uniStat_utssdk_common_config.sys.appId;
 const RUNTIME_VERSION = uni_modules_uniStat_utssdk_common_config.sys.appVersion;
 const get_uuid = () => {
@@ -272,4 +272,3 @@ exports.get_space = get_space;
 exports.is_handle_device = is_handle_device;
 exports.is_page = is_page;
 exports.is_page_report = is_page_report;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/utils/pageInfo.js.map

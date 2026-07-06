@@ -43,4 +43,3 @@ exports.PushParamsKeys = PushParamsKeys;
 exports.ReportType = ReportType;
 exports.ReprotCstType = ReprotCstType;
 exports.StatType = StatType;
-//# sourceMappingURL=../../../../../../.sourcemap/mp-weixin/uni_modules/uni-stat/utssdk/common/core/stat-type.js.map

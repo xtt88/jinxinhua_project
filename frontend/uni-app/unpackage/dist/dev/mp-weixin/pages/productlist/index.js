@@ -14,32 +14,64 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const iconMutedColor = styles_designTokens.DS_OUTLINE;
     const iconDisabledColor = styles_designTokens.DS_OUTLINE;
     const categoryTree = common_vendor.ref([]);
+    const expandedCategoryId = common_vendor.ref(null);
     const selectedCategoryId = common_vendor.ref(null);
     const searchKeyword = common_vendor.ref("");
     const sourceProducts = common_vendor.ref([]);
     const page = common_vendor.ref(1);
     const total = common_vendor.ref(0);
     const categoryLoading = common_vendor.ref(false);
+    const categoryError = common_vendor.ref("");
     const loading = common_vendor.ref(false);
     const loadingMore = common_vendor.ref(false);
+    const loadError = common_vendor.ref("");
     const allLoaded = common_vendor.ref(false);
     const filterPanelOpen = common_vendor.ref(false);
     const appliedFilters = common_vendor.ref(createEmptyFilters());
     const filterDraft = common_vendor.ref(createEmptyFilters());
     let searchDebounceTimer = null;
-    const sidebarCategories = common_vendor.computed(() => {
-      const list = [];
-      categoryTree.value.forEach((level1) => {
-        (level1.children || []).forEach((level2 = null) => {
-          list.push(Object.assign(Object.assign({}, level2), { parentName: level1.name }));
-        });
-      });
-      return list;
-    });
     const selectedCategory = common_vendor.computed(() => {
-      return common_vendor.UTS.arrayFind(sidebarCategories.value, (item) => {
-        return item.id === selectedCategoryId.value;
-      }) || null;
+      var e_1, _a, e_2, _b;
+      const id = selectedCategoryId.value;
+      if (id == null)
+        return null;
+      try {
+        for (var _c = common_vendor.__values(categoryTree.value), _d = _c.next(); !_d.done; _d = _c.next()) {
+          var level1 = _d.value;
+          if (level1.id === id) {
+            return level1;
+          }
+          try {
+            for (var _g = (e_2 = void 0, common_vendor.__values(level1.children || [])), _h = _g.next(); !_h.done; _h = _g.next()) {
+              var level2 = _h.value;
+              if (level2.id === id) {
+                return level2;
+              }
+            }
+          } catch (e_2_1) {
+            e_2 = { error: e_2_1 };
+          } finally {
+            try {
+              if (_h && !_h.done && (_b = _g.return))
+                _b.call(_g);
+            } finally {
+              if (e_2)
+                throw e_2.error;
+            }
+          }
+        }
+      } catch (e_1_1) {
+        e_1 = { error: e_1_1 };
+      } finally {
+        try {
+          if (_d && !_d.done && (_a = _c.return))
+            _a.call(_c);
+        } finally {
+          if (e_1)
+            throw e_1.error;
+        }
+      }
+      return null;
     });
     const isFilterEnabled = common_vendor.computed(() => {
       var _a;
@@ -114,7 +146,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     }
     function applyClientFilters(list = null, filters = null) {
       return list.filter((product = null) => {
-        var e_1, _a;
+        var e_3, _a;
         if (filters.brands.length > 0 && !filters.brands.includes(product.brand_name)) {
           return false;
         }
@@ -126,28 +158,19 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
               return false;
             }
           }
-        } catch (e_1_1) {
-          e_1 = { error: e_1_1 };
+        } catch (e_3_1) {
+          e_3 = { error: e_3_1 };
         } finally {
           try {
             if (_c && !_c.done && (_a = _b.return))
               _a.call(_b);
           } finally {
-            if (e_1)
-              throw e_1.error;
+            if (e_3)
+              throw e_3.error;
           }
         }
         return true;
       });
-    }
-    function sidebarLabel(item = null) {
-      const sameNameCount = sidebarCategories.value.filter((cat) => {
-        return cat.name === item.name;
-      }).length;
-      if (sameNameCount > 1) {
-        return `${item.parentName}·${item.name}`;
-      }
-      return item.name;
     }
     function formatPrice(cents = null) {
       const yuan = (Number(cents) || 0) / 100;
@@ -171,6 +194,11 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       }
       return brand || name;
     }
+    function onProductTap(product = null) {
+      common_vendor.index.navigateTo({
+        url: `/pages/product/detail/index?product_id=${product.id}`
+      });
+    }
     function initLayout() {
       const info = common_vendor.index.getSystemInfoSync();
       statusBarHeight.value = info.statusBarHeight || 0;
@@ -181,18 +209,24 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       filterPanelOpen.value = false;
     }
     function loadCategories() {
+      var _a, _b;
       return common_vendor.__awaiter(this, void 0, void 0, function* () {
         categoryLoading.value = true;
+        categoryError.value = "";
         try {
           const tree = yield utils_services_product.fetchCategoryTree();
           categoryTree.value = tree || [];
-          if (sidebarCategories.value.length > 0) {
-            selectedCategoryId.value = sidebarCategories.value[0].id;
+          if (categoryTree.value.length > 0) {
+            const first = categoryTree.value[0];
+            expandedCategoryId.value = first.id;
+            const firstChild = (_a = first.children) === null || _a === void 0 ? null : _a[0];
+            selectedCategoryId.value = (_b = firstChild === null || firstChild === void 0 ? null : firstChild.id) !== null && _b !== void 0 ? _b : first.id;
             yield resetAndLoadProducts();
           }
         } catch (err) {
+          categoryError.value = err.message || "分类加载失败";
           common_vendor.index.showToast({
-            title: err.message || "分类加载失败",
+            title: categoryError.value,
             icon: "none"
           });
         } finally {
@@ -231,12 +265,14 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         total.value = 0;
         sourceProducts.value = [];
         allLoaded.value = false;
+        loadError.value = "";
         loading.value = true;
         try {
           yield fetchProductsPage(1, false);
         } catch (err) {
+          loadError.value = err.message || "商品加载失败";
           common_vendor.index.showToast({
-            title: err.message || "商品加载失败",
+            title: loadError.value,
             icon: "none"
           });
         } finally {
@@ -261,7 +297,17 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         }
       });
     }
-    function onCategorySelect(item = null) {
+    function onLevel1Select(item = null) {
+      searchKeyword.value = "";
+      clearFilters();
+      expandedCategoryId.value = item.id;
+      const needReload = selectedCategoryId.value !== item.id;
+      selectedCategoryId.value = item.id;
+      if (needReload) {
+        resetAndLoadProducts();
+      }
+    }
+    function onLevel2Select(item = null) {
       if (selectedCategoryId.value === item.id)
         return null;
       selectedCategoryId.value = item.id;
@@ -347,46 +393,62 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       const __returned__ = common_vendor.e({
         a: statusBarHeight.value + "px",
         b: categoryLoading.value
-      }, categoryLoading.value ? {} : {
-        c: common_vendor.f(sidebarCategories.value, (item, k0, i0) => {
+      }, categoryLoading.value ? {} : categoryError.value ? {
+        d: common_vendor.t(categoryError.value)
+      } : {
+        e: common_vendor.f(categoryTree.value, (level1, k0, i0) => {
           return {
-            a: item.id === selectedCategoryId.value ? 1 : "",
-            b: common_vendor.t(sidebarLabel(item)),
-            c: item.id === selectedCategoryId.value ? 1 : "",
-            d: item.id,
-            e: item.id === selectedCategoryId.value ? 1 : "",
-            f: common_vendor.o(($event) => {
-              return onCategorySelect(item);
-            }, item.id)
+            a: level1.id === selectedCategoryId.value ? 1 : "",
+            b: common_vendor.t(level1.name),
+            c: level1.id === selectedCategoryId.value ? 1 : "",
+            d: level1.id === selectedCategoryId.value ? 1 : "",
+            e: common_vendor.o(($event) => {
+              return onLevel1Select(level1);
+            }, level1.id),
+            f: common_vendor.f(level1.children, (child, k1, i1) => {
+              return {
+                a: child.id === selectedCategoryId.value ? 1 : "",
+                b: common_vendor.t(child.name),
+                c: child.id === selectedCategoryId.value ? 1 : "",
+                d: child.id,
+                e: child.id === selectedCategoryId.value ? 1 : "",
+                f: common_vendor.o(($event) => {
+                  return onLevel2Select(child);
+                }, child.id)
+              };
+            }),
+            g: expandedCategoryId.value === level1.id,
+            h: level1.id
           };
         })
       }, {
-        d: common_vendor.p({
+        c: categoryError.value,
+        f: common_vendor.p({
           type: "search",
           size: 16,
           color: common_vendor.unref(iconMutedColor),
           class: "search-box__icon data-v-db0b42ae"
         }),
-        e: common_vendor.o([($event) => {
+        g: common_vendor.o([($event) => {
           return searchKeyword.value = $event.detail.value;
         }, onSearchInput], "58"),
-        f: common_vendor.o(onSearchConfirm, "b6"),
-        g: searchKeyword.value,
-        h: common_vendor.p({
+        h: common_vendor.o(onSearchConfirm, "90"),
+        i: searchKeyword.value,
+        j: common_vendor.p({
           type: "settings",
           size: 16,
           color: isFilterEnabled.value ? common_vendor.unref(iconMutedColor) : common_vendor.unref(iconDisabledColor),
           class: "data-v-db0b42ae"
         }),
-        i: !isFilterEnabled.value ? 1 : "",
-        j: common_vendor.o(onFilterTap, "00"),
-        k: filterPanelOpen.value
-      }, filterPanelOpen.value ? {
-        l: common_vendor.o(closeFilterPanel, "09")
-      } : {}, {
+        k: !isFilterEnabled.value ? 1 : "",
+        l: common_vendor.o(onFilterTap, "be"),
         m: filterPanelOpen.value
       }, filterPanelOpen.value ? {
-        n: common_vendor.f(brandOptions.value, (brand, k0, i0) => {
+        n: common_vendor.o(closeFilterPanel, "64")
+      } : {}, {
+        o: filterPanelOpen.value
+      }, filterPanelOpen.value ? {
+        p: common_vendor.f(brandOptions.value, (brand, k0, i0) => {
           return {
             a: common_vendor.t(brand),
             b: isDraftBrandSelected(brand) ? 1 : "",
@@ -397,7 +459,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             }, brand)
           };
         }),
-        o: common_vendor.f(specSections.value, (spec, k0, i0) => {
+        q: common_vendor.f(specSections.value, (spec, k0, i0) => {
           return {
             a: common_vendor.t(spec.key),
             b: common_vendor.f(spec.values, (value, k1, i1) => {
@@ -414,14 +476,16 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             c: spec.key
           };
         }),
-        p: common_vendor.o(resetFilterDraft, "da"),
-        q: common_vendor.o(confirmFilter, "0d")
+        r: common_vendor.o(resetFilterDraft, "84"),
+        s: common_vendor.o(confirmFilter, "79")
       } : {}, {
-        r: loading.value && sourceProducts.value.length === 0
-      }, loading.value && sourceProducts.value.length === 0 ? {} : !loading.value && filteredProducts.value.length === 0 ? {
-        t: common_vendor.t(emptyText.value)
+        t: loading.value && sourceProducts.value.length === 0
+      }, loading.value && sourceProducts.value.length === 0 ? {} : loadError.value ? {
+        w: common_vendor.t(loadError.value)
+      } : !loading.value && filteredProducts.value.length === 0 ? {
+        y: common_vendor.t(emptyText.value)
       } : {
-        v: common_vendor.f(groupedProducts.value, (group, k0, i0) => {
+        z: common_vendor.f(groupedProducts.value, (group, k0, i0) => {
           return {
             a: common_vendor.t(group.brand_name),
             b: common_vendor.f(group.items, (product, k1, i1) => {
@@ -429,24 +493,28 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
                 a: productImage(product),
                 b: common_vendor.t(productTitle(product)),
                 c: common_vendor.t(formatPrice(product.min_price)),
-                d: product.id
+                d: product.id,
+                e: common_vendor.o(($event) => {
+                  return onProductTap(product);
+                }, product.id)
               };
             }),
             c: group.brand_name
           };
         })
       }, {
-        s: !loading.value && filteredProducts.value.length === 0,
-        w: filteredProducts.value.length > 0
+        v: loadError.value,
+        x: !loading.value && filteredProducts.value.length === 0,
+        A: filteredProducts.value.length > 0
       }, filteredProducts.value.length > 0 ? common_vendor.e({
-        x: loadingMore.value
+        B: loadingMore.value
       }, loadingMore.value ? {} : allLoaded.value ? {} : {}, {
-        y: allLoaded.value
+        C: allLoaded.value
       }) : {}, {
-        z: common_vendor.o(loadMore, "3d"),
-        A: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
-        B: `${_ctx.u_s_b_h}px`,
-        C: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
+        D: common_vendor.o(loadMore, "73"),
+        E: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
+        F: `${_ctx.u_s_b_h}px`,
+        G: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
       });
       return __returned__;
     };
@@ -454,4 +522,3 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
 });
 const MiniProgramPage = /* @__PURE__ */ common_vendor._export_sfc(_sfc_main, [["__scopeId", "data-v-db0b42ae"]]);
 wx.createPage(MiniProgramPage);
-//# sourceMappingURL=../../../.sourcemap/mp-weixin/pages/productlist/index.js.map
