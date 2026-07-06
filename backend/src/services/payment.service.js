@@ -3,8 +3,10 @@ const { OrderStatus } = require("../constants/orderStatus");
 
 /**
  * 处理微信支付回调（需验证签名，此处为骨架，接入时补充验签逻辑）
+ * 支付成功仅更新订单状态 pending_pay → pending_ship，不涉及发货字段
+ *
  * @param {object} notifyPayload - 微信回调原始数据
- * @returns {Promise<{ handled: boolean, orderNo?: string }>}
+ * @returns {Promise<{ handled: boolean, orderNo?: string, duplicate?: boolean }>}
  */
 async function handlePayNotify(notifyPayload) {
   const orderNo = notifyPayload?.out_trade_no;
@@ -21,18 +23,17 @@ async function handlePayNotify(notifyPayload) {
     throw err;
   }
 
-  // 幂等：已付款则直接返回成功
-  if (order.status === OrderStatus.PAID) {
-    return { handled: true, orderNo, duplicate: true };
-  }
-
-  if (order.status !== OrderStatus.PENDING_PAYMENT) {
+  // 幂等：已进入待发货及之后状态，视为已处理
+  if (order.status !== OrderStatus.PENDING_PAY) {
+    if (order.status === OrderStatus.PENDING_SHIP) {
+      return { handled: true, orderNo, duplicate: true };
+    }
     const err = new Error("订单状态不允许支付");
     err.status = 400;
     throw err;
   }
 
-  await orderModel.updateStatus(order.id, OrderStatus.PAID, {
+  await orderModel.updateStatus(order.id, OrderStatus.PENDING_SHIP, {
     wx_pay_no: notifyPayload.transaction_id || null,
     pay_time: new Date(),
   });
