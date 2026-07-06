@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
+  ArrowLeftOutlined,
   BellOutlined,
   HomeOutlined,
   InboxOutlined,
@@ -31,7 +32,7 @@ const MAIN_MENU_ITEMS = [
     icon: <ShoppingCartOutlined />,
     label: '订单',
     children: [
-      { key: '/orders/deliver', label: '发货管理' },
+      { key: '/ordermanagement', label: '订单管理' },
       { key: '/orders/refunds', label: '退款管理' },
     ],
   },
@@ -41,8 +42,9 @@ const MAIN_MENU_ITEMS = [
 const SETTINGS_MENU_ITEMS = [{ key: '/settings', icon: <SettingOutlined />, label: '设置' }]
 
 function getSelectedKeys(pathname) {
-  if (pathname.startsWith('/orders/deliver')) return ['/orders/deliver']
+  if (pathname.startsWith('/ordermanagement')) return ['/ordermanagement']
   if (pathname.startsWith('/orders/refunds')) return ['/orders/refunds']
+  if (/^\/orders\/\d+/.test(pathname)) return ['/ordermanagement']
   if (pathname.startsWith('/settings')) return ['/settings']
   if (pathname.startsWith('/products/categories')) return ['/products/categories']
   if (pathname.startsWith('/products')) return ['/products']
@@ -54,7 +56,7 @@ function getSelectedKeys(pathname) {
 
 function getDefaultOpenKeys(pathname) {
   const keys = []
-  if (pathname.startsWith('/orders')) keys.push('/orders')
+  if (pathname.startsWith('/orders') || pathname.startsWith('/ordermanagement')) keys.push('/orders')
   if (pathname.startsWith('/products')) keys.push('/products')
   return keys
 }
@@ -64,7 +66,7 @@ function getAvatarLetter(adminInfo) {
   return String(name).charAt(0).toUpperCase()
 }
 
-export default function PageLayout({ title, actions, children }) {
+export default function PageLayout({ title, actions, onBack, children }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const adminInfo = useAuthStore((state) => state.adminInfo)
@@ -121,7 +123,14 @@ export default function PageLayout({ title, actions, children }) {
 
       <Layout className={styles.main}>
         <Header className={styles.header}>
-          <h1 className={styles.pageTitle}>{title}</h1>
+          <div className={styles.headerLeft}>
+            {onBack ? (
+              <button type="button" className={styles.backBtn} aria-label="返回" onClick={onBack}>
+                <ArrowLeftOutlined />
+              </button>
+            ) : null}
+            <h1 className={styles.pageTitle}>{title}</h1>
+          </div>
           <div className={styles.headerRight}>
             <button type="button" className={styles.iconBtn} aria-label="通知">
               <BellOutlined />

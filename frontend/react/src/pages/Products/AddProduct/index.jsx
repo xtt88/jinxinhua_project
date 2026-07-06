@@ -3,10 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeftOutlined,
   BoldOutlined,
+  CloseOutlined,
   InboxOutlined,
   ItalicOutlined,
   LinkOutlined,
   OrderedListOutlined,
+  LeftOutlined,
+  PlusOutlined,
   RightOutlined,
 } from '@ant-design/icons'
 import {
@@ -23,10 +26,12 @@ import {
   Spin,
   Table,
   Tabs,
+  Tooltip,
   Upload,
   message,
 } from 'antd'
 import PageLayout from '../../../components/PageLayout'
+import { USE_MOCK } from '../../../config/api'
 import {
   createProduct,
   createSku,
@@ -36,7 +41,7 @@ import {
   updateProductStatus,
   updateSku,
 } from '../../../services/product'
-import { uploadImage } from '../../../services/upload'
+import { resolveUploadFileUrl, uploadImage } from '../../../services/upload'
 import useCategoryStore from '../../../store/categoryStore'
 import styles from './index.module.css'
 
@@ -48,6 +53,28 @@ const VISIBLE_THUMBNAILS = 4
 const PRODUCT_STATUS_OPTIONS = [
   { value: 1, label: '销售中' },
   { value: 0, label: '待上架' },
+]
+
+/** 新建产品保存后跳转编辑页时，跨 Route remount 传递「可创建 SKU」提示标记 */
+let pendingSkuHintAfterCreate = false
+
+/** 级联选择器「不限」选项 value，勿与真实分类 ID 混用 */
+const CATEGORY_UNLIMITED_VALUE = '__UNLIMITED__'
+
+const CATEGORY_PATH_RULES = [
+  { required: true, message: '请选择完整的产品类型' },
+  {
+    validator: (_, value) => {
+      if (!Array.isArray(value) || value.length < 2) {
+        return Promise.reject(new Error('请选择完整的产品类型'))
+      }
+      const level2 = value[1]
+      if (level2 === undefined || level2 === null || level2 === '') {
+        return Promise.reject(new Error('请选择完整的产品类型'))
+      }
+      return Promise.resolve()
+    },
+  },
 ]
 
 function yuanToFen(yuan) {
@@ -71,58 +98,140 @@ function formatPrice(yuan) {
   })
 }
 
-function buildAttributesFromSpecs(specRows, attributeKeys) {
+function findCategoryNode(tree, categoryId) {
+  if (!categoryId) return null
+  for (const node of tree || []) {
+    if (node.id === categoryId) return node
+    for (const child of node.children || []) {
+      if (child.id === categoryId) return child
+    }
+  }
+  return null
+}
+
+function getSchemaKeysFromCategory(category) {
+  const keys = category?.attribute_schema?.keys
+  return Array.isArray(keys) ? keys : []
+}
+
+function buildAttributesPayload(requiredSpecs, extraSpecs) {
   const attributes = {}
-  for (const row of specRows) {
-    if (!row.key || !row.value?.trim()) continue
-    attributes[row.key] = row.value.trim()
+  for (const field of requiredSpecs || []) {
+    if (field?.key && field?.value?.trim()) {
+      attributes[field.key] = field.value.trim()
+    }
   }
-
-  if (attributeKeys.length === 0) {
-    return Object.keys(attributes).length === 0 ? {} : null
+  for (const field of extraSpecs || []) {
+    const key = field?.key?.trim()
+    if (key && field?.value?.trim()) {
+      attributes[key] = field.value.trim()
+    }
   }
-
-  const expectedSet = new Set(attributeKeys)
-  const actualKeys = Object.keys(attributes)
-  const missing = attributeKeys.filter((key) => !actualKeys.includes(key))
-  const extra = actualKeys.filter((key) => !expectedSet.has(key))
-
-  if (missing.length > 0 || extra.length > 0) {
-    return null
-  }
-
   return attributes
 }
 
-function createEmptySpecRow() {
-  return { id: crypto.randomUUID(), key: undefined, value: '' }
+function createExtraSpecKeyRules(form, fieldIndex) {
+  return [
+    {
+      validator: (_, key) => {
+        const trimmedKey = key?.trim?.() || ''
+        const rowValue = form.getFieldValue(['extraSpecs', fieldIndex, 'value'])?.trim?.() || ''
+
+        if (!trimmedKey && !rowValue) {
+          return Promise.resolve()
+        }
+        if (!trimmedKey || !rowValue) {
+          return Promise.reject(new Error('规格名和规格值需同时填写'))
+        }
+
+        const requiredKeys = (form.getFieldValue('requiredSpecs') || [])
+          .map((row) => row?.key)
+          .filter(Boolean)
+        if (requiredKeys.includes(trimmedKey)) {
+          return Promise.reject(new Error('规格名重复'))
+        }
+
+        const extraSpecs = form.getFieldValue('extraSpecs') || []
+        const hasDuplicate = extraSpecs.some(
+          (row, index) => index !== fieldIndex && row?.key?.trim() === trimmedKey,
+        )
+        if (hasDuplicate) {
+          return Promise.reject(new Error('规格名重复'))
+        }
+
+        return Promise.resolve()
+      },
+    },
+  ]
+}
+
+function createExtraSpecValueRules(form, fieldIndex) {
+  return [
+    {
+      validator: (_, value) => {
+        const trimmedValue = value?.trim?.() || ''
+        const rowKey = form.getFieldValue(['extraSpecs', fieldIndex, 'key'])?.trim?.() || ''
+
+        if (!trimmedValue && !rowKey) {
+          return Promise.resolve()
+        }
+        if (!trimmedValue || !rowKey) {
+          return Promise.reject(new Error('规格名和规格值需同时填写'))
+        }
+
+        return Promise.resolve()
+      },
+    },
+  ]
 }
 
 function treeToCascaderOptions(tree) {
   return (tree || []).map((node) => {
-    const option = { value: node.id, label: node.name }
-    if (node.children?.length) {
-      option.children = [
-        { value: node.id, label: '不限' },
-        ...node.children.map((child) => ({
-          value: child.id,
-          label: child.name,
-        })),
-      ]
+    const childOptions = (node.children || []).map((child) => ({
+      value: child.id,
+      label: child.name,
+    }))
+    return {
+      value: node.id,
+      label: node.name,
+      children: [{ value: CATEGORY_UNLIMITED_VALUE, label: '不限' }, ...childOptions],
     }
-    return option
   })
+}
+
+// 临时方案：选"不限"时直接用一级分类 ID
+// TODO: 待后端确认 category_id 语义后可能需要调整
+function resolveCategoryId(selectedPath) {
+  const [level1Id, level2Value] = selectedPath
+  if (level2Value === CATEGORY_UNLIMITED_VALUE) {
+    return level1Id
+  }
+  return level2Value
 }
 
 function buildCategoryPath(tree, categoryId) {
   if (!categoryId) return []
   for (const node of tree || []) {
-    if (node.id === categoryId) return [node.id]
+    if (node.id === categoryId) {
+      return [node.id, CATEGORY_UNLIMITED_VALUE]
+    }
     for (const child of node.children || []) {
-      if (child.id === categoryId) return [node.id, child.id]
+      if (child.id === categoryId) {
+        return [node.id, child.id]
+      }
     }
   }
   return [categoryId]
+}
+
+function resolveEffectiveCategoryPath(categoryPath, loadedCategoryId, categoryTree) {
+  if (Array.isArray(categoryPath) && categoryPath.length >= 2) {
+    return categoryPath
+  }
+  if (loadedCategoryId && categoryTree.length > 0) {
+    return buildCategoryPath(categoryTree, loadedCategoryId)
+  }
+  return []
 }
 
 export default function AddProduct() {
@@ -130,6 +239,7 @@ export default function AddProduct() {
   const { id } = useParams()
   const isEdit = !!id
   const [form] = Form.useForm()
+  const [skuForm] = Form.useForm()
   const descriptionRef = useRef(null)
 
   const [activeTab, setActiveTab] = useState('single')
@@ -140,7 +250,6 @@ export default function AddProduct() {
   const [loadedCategoryId, setLoadedCategoryId] = useState(null)
 
   const [productId, setProductId] = useState(null)
-  const [attributeKeys, setAttributeKeys] = useState([])
   const [mainImages, setMainImages] = useState([])
   const [uploading, setUploading] = useState(false)
   const [savingProduct, setSavingProduct] = useState(false)
@@ -148,32 +257,63 @@ export default function AddProduct() {
   const [skus, setSkus] = useState([])
   const [skuPanelOpen, setSkuPanelOpen] = useState(false)
   const [editingSku, setEditingSku] = useState(null)
-  const [specRows, setSpecRows] = useState([createEmptySpecRow()])
   const [skuPrice, setSkuPrice] = useState(null)
   const [skuStock, setSkuStock] = useState(null)
   const [savingSku, setSavingSku] = useState(false)
 
   const [imageScrollOffset, setImageScrollOffset] = useState(0)
+  const [imagePreviewIndex, setImagePreviewIndex] = useState(null)
   const [isDirty, setIsDirty] = useState(false)
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
 
+  const imagePreviewOpen =
+    imagePreviewIndex !== null && mainImages.length > 0
+
   const productStatus = Form.useWatch('status', form)
+  const categoryPath = Form.useWatch('category_path', form)
+
+  const effectiveCategoryPath = useMemo(
+    () => resolveEffectiveCategoryPath(categoryPath, loadedCategoryId, categoryTree),
+    [categoryPath, loadedCategoryId, categoryTree],
+  )
+
+  const schemaKeys = useMemo(() => {
+    if (effectiveCategoryPath[1] === CATEGORY_UNLIMITED_VALUE) {
+      return []
+    }
+    const categoryId = resolveCategoryId(effectiveCategoryPath)
+    if (!categoryId) return []
+    const category = findCategoryNode(categoryTree, categoryId)
+    return getSchemaKeysFromCategory(category)
+  }, [categoryTree, effectiveCategoryPath])
+
+  const watchedRequiredSpecs = Form.useWatch('requiredSpecs', skuForm) || []
+  const watchedExtraSpecs = Form.useWatch('extraSpecs', skuForm) || []
+
+  const specPreview = useMemo(() => {
+    const parts = []
+    for (const row of watchedRequiredSpecs) {
+      if (row?.key && row?.value?.trim()) {
+        parts.push(`${row.key}:${row.value.trim()}`)
+      }
+    }
+    for (const row of watchedExtraSpecs) {
+      const key = row?.key?.trim()
+      if (key && row?.value?.trim()) {
+        parts.push(`${key}:${row.value.trim()}`)
+      }
+    }
+    return parts.length > 0 ? parts.join(' / ') : ''
+  }, [watchedRequiredSpecs, watchedExtraSpecs])
+
+  const visibleImages = useMemo(() => {
+    return mainImages.slice(imageScrollOffset, imageScrollOffset + VISIBLE_THUMBNAILS)
+  }, [mainImages, imageScrollOffset])
 
   const categoryCascaderOptions = useMemo(
     () => treeToCascaderOptions(categoryTree),
     [categoryTree],
   )
-
-  const specPreview = useMemo(() => {
-    const parts = specRows
-      .filter((row) => row.key && row.value?.trim())
-      .map((row) => `${row.key}:${row.value.trim()}`)
-    return parts.length > 0 ? parts.join(' / ') : ''
-  }, [specRows])
-
-  const visibleImages = useMemo(() => {
-    return mainImages.slice(imageScrollOffset, imageScrollOffset + VISIBLE_THUMBNAILS)
-  }, [mainImages, imageScrollOffset])
 
   const canScrollImagesForward =
     imageScrollOffset + VISIBLE_THUMBNAILS < mainImages.length
@@ -213,7 +353,6 @@ export default function AddProduct() {
         })
         setLoadedCategoryId(data.category_id)
         setProductId(data.id)
-        setAttributeKeys(data.attribute_keys || [])
         setMainImages(Array.isArray(data.main_images) ? data.main_images : [])
         setSkus(Array.isArray(data.skus) ? data.skus : [])
         setIsDirty(false)
@@ -234,16 +373,82 @@ export default function AddProduct() {
     }
   }, [form, id, isEdit, navigate])
 
+  useEffect(() => {
+    if (!isEdit || loadingProduct || !pendingSkuHintAfterCreate) return undefined
+
+    const timer = window.setTimeout(() => {
+      pendingSkuHintAfterCreate = false
+      message.info('现在可以创建SKU', 2)
+    }, 0)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [isEdit, loadingProduct, id])
+
+  useEffect(() => {
+    if (imagePreviewIndex !== null && imagePreviewIndex >= mainImages.length) {
+      setImagePreviewIndex(mainImages.length > 0 ? mainImages.length - 1 : null)
+    }
+  }, [imagePreviewIndex, mainImages.length])
+
+  useEffect(() => {
+    if (!imagePreviewOpen) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'ArrowLeft') {
+        setImagePreviewIndex((prev) => {
+          if (prev === null) return 0
+          return prev > 0 ? prev - 1 : mainImages.length - 1
+        })
+      } else if (event.key === 'ArrowRight') {
+        setImagePreviewIndex((prev) => {
+          if (prev === null) return 0
+          return prev < mainImages.length - 1 ? prev + 1 : 0
+        })
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [imagePreviewOpen, mainImages.length])
+
+  useEffect(() => {
+    if (!skuPanelOpen || editingSku) return
+    const currentRequired = skuForm.getFieldValue('requiredSpecs') || []
+    const nextRequired = schemaKeys.map((key) => {
+      const existing = currentRequired.find((row) => row?.key === key)
+      return { key, value: existing?.value || '' }
+    })
+    skuForm.setFieldsValue({ requiredSpecs: nextRequired })
+  }, [schemaKeys, skuPanelOpen, editingSku, skuForm])
+
   const markDirty = useCallback(() => {
     setIsDirty(true)
   }, [])
 
   const resetSkuPanel = useCallback(() => {
-    setSpecRows([createEmptySpecRow()])
+    skuForm.resetFields()
     setSkuPrice(null)
     setSkuStock(null)
     setEditingSku(null)
-  }, [])
+  }, [skuForm])
+
+  const buildSkuSpecFormValues = useCallback(
+    (attrs = {}) => {
+      const requiredSpecs = schemaKeys.map((key) => ({
+        key,
+        value: attrs[key] || '',
+      }))
+      const extraSpecs = Object.entries(attrs)
+        .filter(([key]) => !schemaKeys.includes(key))
+        .map(([key, value]) => ({ key, value }))
+      return { requiredSpecs, extraSpecs }
+    },
+    [schemaKeys],
+  )
 
   const handleBack = () => {
     if (isDirty) {
@@ -260,7 +465,7 @@ export default function AddProduct() {
   const buildProductPayload = (values) => {
     const categoryPath = values.category_path || []
     return {
-      category_id: categoryPath[categoryPath.length - 1],
+      category_id: resolveCategoryId(categoryPath),
       brand_name: values.brand_name?.trim(),
       product_name: values.product_name?.trim(),
       description: values.description?.trim() || undefined,
@@ -299,7 +504,12 @@ export default function AddProduct() {
       }
 
       setIsDirty(false)
-      navigate('/products')
+      if (USE_MOCK && !isEdit && !productId) {
+        pendingSkuHintAfterCreate = true
+        navigate(`/products/edit/${product.id}`)
+      } else {
+        navigate('/products')
+      }
       return true
     } catch {
       return false
@@ -313,30 +523,18 @@ export default function AddProduct() {
   }
 
   const openSkuPanel = (sku = null) => {
+    const attrs = sku?.attributes || {}
+    const { requiredSpecs, extraSpecs } = buildSkuSpecFormValues(attrs)
+    skuForm.setFieldsValue({ requiredSpecs, extraSpecs })
+
     if (sku) {
       setEditingSku(sku)
-      const attrs = sku.attributes || {}
-      let rows
-      if (attributeKeys.length > 0) {
-        rows = attributeKeys.map((key) => ({
-          id: crypto.randomUUID(),
-          key,
-          value: attrs[key] || '',
-        }))
-      } else if (Object.keys(attrs).length > 0) {
-        rows = Object.entries(attrs).map(([key, value]) => ({
-          id: crypto.randomUUID(),
-          key,
-          value,
-        }))
-      } else {
-        rows = [createEmptySpecRow()]
-      }
-      setSpecRows(rows)
       setSkuPrice(fenToYuan(sku.price))
       setSkuStock(sku.stock)
     } else {
-      resetSkuPanel()
+      setEditingSku(null)
+      setSkuPrice(null)
+      setSkuStock(null)
     }
     setSkuPanelOpen(true)
   }
@@ -344,17 +542,6 @@ export default function AddProduct() {
   const closeSkuPanel = () => {
     setSkuPanelOpen(false)
     resetSkuPanel()
-  }
-
-  const handleAddSpecRow = () => {
-    setSpecRows((prev) => [...prev, createEmptySpecRow()])
-  }
-
-  const handleRemoveSpecRow = (rowId) => {
-    setSpecRows((prev) => {
-      if (prev.length <= 1) return prev
-      return prev.filter((row) => row.id !== rowId)
-    })
   }
 
   const handleSaveSku = async () => {
@@ -374,16 +561,18 @@ export default function AddProduct() {
       return
     }
 
-    const attributes = buildAttributesFromSpecs(specRows, attributeKeys)
-    if (attributes === null) {
-      if (attributeKeys.length === 0) {
-        message.error('当前商品暂无规格维度，请仅填写价格与库存，或清空规格行')
-      } else {
-        message.error(
-          `规格维度须与商品 attribute_keys 完全一致：${attributeKeys.join('、')}`,
-        )
+    let attributes = {}
+    if (!editingSku?.id) {
+      try {
+        await skuForm.validateFields(['requiredSpecs', 'extraSpecs'])
+      } catch {
+        return
       }
-      return
+      const specValues = skuForm.getFieldsValue(['requiredSpecs', 'extraSpecs'])
+      attributes = buildAttributesPayload(
+        specValues.requiredSpecs,
+        specValues.extraSpecs,
+      )
     }
 
     setSavingSku(true)
@@ -460,10 +649,13 @@ export default function AddProduct() {
     setUploading(true)
     try {
       const result = await uploadImage(file)
-      if (result?.fileUrl) {
-        setMainImages((prev) => [...prev, result.fileUrl])
+      const fileUrl = resolveUploadFileUrl(result)
+      if (fileUrl) {
+        setMainImages((prev) => [...prev, fileUrl])
         markDirty()
         message.success('图片上传成功')
+      } else {
+        message.error('上传成功但未返回图片地址')
       }
     } catch {
       // request 层已 message.error
@@ -478,6 +670,31 @@ export default function AddProduct() {
     setMainImages((prev) => prev.filter((item) => item !== url))
     setImageScrollOffset(0)
     markDirty()
+  }
+
+  const openImagePreview = (url) => {
+    const index = mainImages.indexOf(url)
+    if (index >= 0) {
+      setImagePreviewIndex(index)
+    }
+  }
+
+  const closeImagePreview = () => {
+    setImagePreviewIndex(null)
+  }
+
+  const showPrevImage = () => {
+    setImagePreviewIndex((prev) => {
+      if (prev === null) return 0
+      return prev > 0 ? prev - 1 : mainImages.length - 1
+    })
+  }
+
+  const showNextImage = () => {
+    setImagePreviewIndex((prev) => {
+      if (prev === null) return 0
+      return prev < mainImages.length - 1 ? prev + 1 : 0
+    })
   }
 
   const applyDescriptionFormat = (type) => {
@@ -559,9 +776,17 @@ export default function AddProduct() {
     },
   ]
 
-  const specKeyOptions = useMemo(() => {
-    return attributeKeys.map((key) => ({ value: key, label: key }))
-  }, [attributeKeys])
+  const categoryTypeDisabled = isEdit && skus.length > 0
+
+  const categoryCascader = (
+    <Cascader
+      className={styles.categoryCascader}
+      options={categoryCascaderOptions}
+      placeholder="请先选择一级分类"
+      loading={loadingCategories}
+      disabled={categoryTypeDisabled}
+    />
+  )
 
   const pageTitle = (
     <div className={styles.pageTitleRow}>
@@ -611,22 +836,15 @@ export default function AddProduct() {
             <Form.Item
               name="category_path"
               label={<span className={styles.requiredLabel}>类型</span>}
-              rules={[
-                {
-                  required: true,
-                  type: 'array',
-                  min: 1,
-                  message: '请选择产品类型',
-                },
-              ]}
+              rules={CATEGORY_PATH_RULES}
             >
-              <Cascader
-                className={styles.categoryCascader}
-                options={categoryCascaderOptions}
-                placeholder="请先选择一级分类"
-                changeOnSelect
-                loading={loadingCategories}
-              />
+              {categoryTypeDisabled ? (
+                <Tooltip title="该产品已添加 SKU，如需修改类型请先删除全部 SKU">
+                  <span className={styles.categoryCascaderWrap}>{categoryCascader}</span>
+                </Tooltip>
+              ) : (
+                categoryCascader
+              )}
             </Form.Item>
 
             <Form.Item
@@ -704,140 +922,220 @@ export default function AddProduct() {
 
         <div className={styles.card}>
           <h2 className={styles.cardTitle}>SKU 管理</h2>
-          <Table
-            className={styles.skuTable}
-            rowKey={(record) => record.id || record.sku_code}
-            columns={skuColumns}
-            dataSource={skus}
-            pagination={false}
-            locale={{
-              emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无 SKU" />,
-            }}
-          />
+          {currentProductIdForSku ? (
+            <>
+              <Table
+                className={styles.skuTable}
+                rowKey={(record) => record.id || record.sku_code}
+                columns={skuColumns}
+                dataSource={skus}
+                pagination={false}
+                locale={{
+                  emptyText: (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无 SKU" />
+                  ),
+                }}
+              />
 
-          {!skuPanelOpen ? (
-            <Button className={styles.addSkuBtn} onClick={() => openSkuPanel()}>
-              + 添加 SKU
-            </Button>
-          ) : null}
+              {!skuPanelOpen ? (
+                <Button className={styles.addSkuBtn} onClick={() => openSkuPanel()}>
+                  + 添加 SKU
+                </Button>
+              ) : null}
 
-          {skuPanelOpen ? (
-            <div className={styles.skuPanel}>
-              <h3 className={styles.skuPanelTitle}>
-                {editingSku ? '编辑 SKU' : '添加 SKU'}
-              </h3>
+              {skuPanelOpen ? (
+                <div className={styles.skuPanel}>
+                  <h3 className={styles.skuPanelTitle}>
+                    {editingSku ? '编辑 SKU' : '添加 SKU'}
+                  </h3>
 
-              {attributeKeys.length > 0 ? (
-                <>
-                  {specRows.map((row) => (
-                    <div key={row.id} className={styles.specRow}>
-                      <Select
-                        className={styles.specRowSelect}
-                        placeholder="规格名"
-                        value={row.key}
-                        options={specKeyOptions}
-                        disabled={Boolean(editingSku?.id)}
-                        onChange={(value) => {
-                          setSpecRows((prev) =>
-                            prev.map((item) =>
-                              item.id === row.id ? { ...item, key: value } : item,
-                            ),
-                          )
-                        }}
-                      />
-                      <Input
-                        className={styles.specRowInput}
-                        placeholder="输入规格值，如 30ml"
-                        value={row.value}
-                        disabled={Boolean(editingSku?.id)}
-                        onChange={(e) => {
-                          const value = e.target.value
-                          setSpecRows((prev) =>
-                            prev.map((item) =>
-                              item.id === row.id ? { ...item, value } : item,
-                            ),
-                          )
-                        }}
-                      />
-                      {!editingSku?.id && specRows.length > 1 ? (
-                        <Button type="text" onClick={() => handleRemoveSpecRow(row.id)}>
-                          删除
-                        </Button>
+                  <Form form={skuForm} layout="vertical" component={false}>
+                    <div className={styles.specSection}>
+                      <span className={styles.specSectionLabel}>规格</span>
+
+                      {schemaKeys.length > 0 || watchedExtraSpecs.length > 0 || editingSku ? (
+                        <div className={styles.specColumnHeader}>
+                          <span>规格</span>
+                          <span>值</span>
+                        </div>
                       ) : null}
+
+                      {schemaKeys.length === 0 ? (
+                        <p className={styles.skuSaveHint}>
+                          当前分类未配置规格模板，可选择性添加扩展规格
+                        </p>
+                      ) : null}
+
+                      <Form.List name="requiredSpecs">
+                        {(fields) => (
+                          <>
+                            {fields.map(({ key, name, ...restField }) => {
+                              const specKey =
+                                skuForm.getFieldValue(['requiredSpecs', name, 'key']) ||
+                                schemaKeys[name] ||
+                                ''
+                              return (
+                                <div key={key} className={styles.specRow}>
+                                  <div className={styles.specKeyLocked}>{specKey}</div>
+                                  <Form.Item
+                                    {...restField}
+                                    name={[name, 'value']}
+                                    className={styles.specValueItem}
+                                    rules={
+                                      editingSku
+                                        ? []
+                                        : [{ required: true, message: `请输入${specKey}` }]
+                                    }
+                                  >
+                                    <Input
+                                      placeholder={`请输入${specKey}`}
+                                      disabled={Boolean(editingSku?.id)}
+                                    />
+                                  </Form.Item>
+                                  <Form.Item {...restField} name={[name, 'key']} hidden>
+                                    <Input />
+                                  </Form.Item>
+                                </div>
+                              )
+                            })}
+                          </>
+                        )}
+                      </Form.List>
+
+                      <Form.List name="extraSpecs">
+                        {(fields, { add, remove }) => (
+                          <>
+                            {fields.map(({ key, name, ...restField }) => (
+                              <div key={key} className={styles.specRow}>
+                                <Form.Item
+                                  {...restField}
+                                  name={[name, 'key']}
+                                  className={styles.specKeyItem}
+                                  rules={
+                                    editingSku
+                                      ? []
+                                      : createExtraSpecKeyRules(skuForm, name)
+                                  }
+                                >
+                                  <Input
+                                    placeholder="规格名"
+                                    disabled={Boolean(editingSku?.id)}
+                                    onChange={() => {
+                                      skuForm.validateFields([
+                                        ['extraSpecs', name, 'value'],
+                                      ])
+                                    }}
+                                  />
+                                </Form.Item>
+                                <Form.Item
+                                  {...restField}
+                                  name={[name, 'value']}
+                                  className={styles.specValueItem}
+                                  rules={
+                                    editingSku
+                                      ? []
+                                      : createExtraSpecValueRules(skuForm, name)
+                                  }
+                                >
+                                  <Input
+                                    placeholder="规格值"
+                                    disabled={Boolean(editingSku?.id)}
+                                    onChange={() => {
+                                      skuForm.validateFields([
+                                        ['extraSpecs', name, 'key'],
+                                      ])
+                                    }}
+                                  />
+                                </Form.Item>
+                                {!editingSku?.id ? (
+                                  <button
+                                    type="button"
+                                    className={styles.specRemoveBtn}
+                                    aria-label="删除规格"
+                                    onClick={() => remove(name)}
+                                  >
+                                    <CloseOutlined />
+                                  </button>
+                                ) : null}
+                              </div>
+                            ))}
+
+                            {!editingSku?.id ? (
+                              <Button
+                                type="dashed"
+                                block
+                                className={styles.addSpecBtn}
+                                icon={<PlusOutlined />}
+                                onClick={() => add({ key: '', value: '' })}
+                              >
+                                添加规格
+                              </Button>
+                            ) : null}
+                          </>
+                        )}
+                      </Form.List>
                     </div>
-                  ))}
+                  </Form>
 
-                  {!editingSku?.id ? (
-                    <button type="button" className={styles.addSpecLink} onClick={handleAddSpecRow}>
-                      + 添加规格维度
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <p className={styles.skuSaveHint}>
-                  当前商品尚未配置规格维度（attribute_keys），添加 SKU 时仅需填写价格与库存。
-                </p>
-              )}
+                  <hr className={styles.panelDivider} />
 
-              <hr className={styles.panelDivider} />
+                  <div className={styles.priceStockRow}>
+                    <div>
+                      <label className={styles.requiredLabel}>价格（¥）</label>
+                      <InputNumber
+                        style={{ width: '100%', marginTop: 8 }}
+                        min={0}
+                        precision={2}
+                        prefix="¥"
+                        placeholder="0.00"
+                        value={skuPrice}
+                        onChange={setSkuPrice}
+                      />
+                    </div>
+                    <div>
+                      <label className={styles.requiredLabel}>库存</label>
+                      <InputNumber
+                        style={{ width: '100%', marginTop: 8 }}
+                        min={0}
+                        precision={0}
+                        placeholder="0"
+                        value={skuStock}
+                        onChange={setSkuStock}
+                      />
+                    </div>
+                  </div>
 
-              <div className={styles.priceStockRow}>
-                <div>
-                  <label className={styles.requiredLabel}>价格（¥）</label>
-                  <InputNumber
-                    style={{ width: '100%', marginTop: 8 }}
-                    min={0}
-                    precision={2}
-                    prefix="¥"
-                    placeholder="0.00"
-                    value={skuPrice}
-                    onChange={setSkuPrice}
-                  />
-                </div>
-                <div>
-                  <label className={styles.requiredLabel}>库存</label>
-                  <InputNumber
-                    style={{ width: '100%', marginTop: 8 }}
-                    min={0}
-                    precision={0}
-                    placeholder="0"
-                    value={skuStock}
-                    onChange={setSkuStock}
-                  />
-                </div>
-              </div>
-
-              {attributeKeys.length > 0 ? (
-                <div className={styles.previewSection}>
-                  <span className={styles.previewLabel}>预览：</span>
                   {specPreview ? (
-                    <span className={styles.previewPill}>{specPreview}</span>
-                  ) : (
-                    <span className={styles.previewEmpty}>请填写规格维度</span>
-                  )}
+                    <div className={styles.previewSection}>
+                      <span className={styles.previewLabel}>预览</span>
+                      <span className={styles.previewPill}>{specPreview}</span>
+                    </div>
+                  ) : null}
+
+                  <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                    <Button
+                      type="primary"
+                      block
+                      loading={savingSku}
+                      onClick={handleSaveSku}
+                    >
+                      保存 SKU
+                    </Button>
+                    <Button block onClick={closeSkuPanel}>
+                      取消
+                    </Button>
+                  </Space>
                 </div>
               ) : null}
-
-              {!currentProductIdForSku ? (
-                <p className={styles.skuSaveHint}>请先保存产品基本信息</p>
-              ) : null}
-
-              <Space direction="vertical" style={{ width: '100%' }} size={8}>
-                <Button
-                  type="primary"
-                  block
-                  loading={savingSku}
-                  disabled={!currentProductIdForSku}
-                  onClick={handleSaveSku}
-                >
-                  保存 SKU
-                </Button>
-                <Button block onClick={closeSkuPanel}>
-                  取消
-                </Button>
-              </Space>
+            </>
+          ) : (
+            <div className={styles.skuPlaceholder}>
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="保存产品基本信息后，可在编辑产品页面添加 SKU"
+              />
             </div>
-          ) : null}
+          )}
         </div>
       </div>
 
@@ -872,7 +1170,14 @@ export default function AddProduct() {
                 <div className={styles.thumbnailList}>
                   {visibleImages.map((url) => (
                     <div key={url} className={styles.thumbnailItem}>
-                      <img src={url} alt="产品图片" />
+                      <button
+                        type="button"
+                        className={styles.thumbnailPreviewBtn}
+                        aria-label="查看大图"
+                        onClick={() => openImagePreview(url)}
+                      >
+                        <img src={url} alt="产品图片" />
+                      </button>
                       <button
                         type="button"
                         className={styles.thumbnailRemove}
@@ -947,6 +1252,45 @@ export default function AddProduct() {
         onCancel={() => setCancelModalOpen(false)}
       >
         当前有未保存的内容，确定要离开吗？
+      </Modal>
+
+      <Modal
+        title={`图片 ${imagePreviewIndex !== null ? imagePreviewIndex + 1 : 0} / ${mainImages.length}`}
+        open={imagePreviewOpen}
+        onCancel={closeImagePreview}
+        footer={null}
+        centered
+        width="auto"
+        destroyOnClose
+        className={styles.imagePreviewModal}
+      >
+        <div className={styles.imagePreviewBody}>
+          {mainImages.length > 1 ? (
+            <button
+              type="button"
+              className={styles.imagePreviewNav}
+              aria-label="上一张"
+              onClick={showPrevImage}
+            >
+              <LeftOutlined />
+            </button>
+          ) : null}
+          <img
+            src={mainImages[imagePreviewIndex ?? 0]}
+            alt={`产品图片 ${(imagePreviewIndex ?? 0) + 1}`}
+            className={styles.imagePreviewImage}
+          />
+          {mainImages.length > 1 ? (
+            <button
+              type="button"
+              className={styles.imagePreviewNav}
+              aria-label="下一张"
+              onClick={showNextImage}
+            >
+              <RightOutlined />
+            </button>
+          ) : null}
+        </div>
       </Modal>
     </>
   )

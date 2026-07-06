@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { SearchOutlined } from '@ant-design/icons'
+import { SearchOutlined, MinusCircleOutlined, PlusOutlined } from '@ant-design/icons'
 import {
   Breadcrumb,
   Button,
@@ -26,11 +26,52 @@ import useCategoryStore from '../../../store/categoryStore'
 import styles from './index.module.css'
 
 const PAGE_SIZE = 10
+const MAX_ATTRIBUTE_KEYS = 10
+
+function createAttributeKeyRules(form) {
+  return [
+    { required: true, whitespace: true, message: '请输入规格维度名称' },
+    {
+      validator: (_, value) => {
+        const trimmed = value?.trim()
+        if (!trimmed) return Promise.resolve()
+        const keys = form.getFieldValue('attributeKeys') || []
+        const duplicateCount = keys.filter((key) => key?.trim() === trimmed).length
+        if (duplicateCount > 1) {
+          return Promise.reject(new Error('规格维度名称不能重复'))
+        }
+        return Promise.resolve()
+      },
+    },
+  ]
+}
 
 function filterCategoryRows(rows, keyword) {
   const trimmed = keyword.trim().toLowerCase()
   if (!trimmed) return rows
   return rows.filter((row) => row.name.toLowerCase().includes(trimmed))
+}
+
+function getDeleteConfirmDescription(level) {
+  return level === 1
+    ? '删除后该分类及其所有子分类将无法恢复'
+    : '删除后该分类将无法恢复'
+}
+
+const DELETE_BLOCKED_CONTENT = {
+  children: '该分类下还有子分类，无法直接删除。请先处理子分类后再试。',
+  products: '该分类下还有商品，无法直接删除。请先处理分类下商品后再试。',
+}
+
+function getDeleteBlockedContent(errorMsg) {
+  if (!errorMsg) return null
+  if (/子分类/.test(errorMsg)) return DELETE_BLOCKED_CONTENT.children
+  if (/商品/.test(errorMsg)) return DELETE_BLOCKED_CONTENT.products
+  return null
+}
+
+function hasChildCategories(categoryId, flatCategories) {
+  return flatCategories.some((item) => item.parent_id === categoryId)
 }
 
 export default function ProductCategories() {
@@ -41,18 +82,35 @@ export default function ProductCategories() {
   const flatCategories = useCategoryStore((state) => state.flatCategories)
   const loading = useCategoryStore((state) => state.loading)
   const loadCategories = useCategoryStore((state) => state.loadCategories)
-  const addCategory = useCategoryStore((state) => state.addCategory)
-  const updateCategoryName = useCategoryStore((state) => state.updateCategoryName)
-  const removeCategory = useCategoryStore((state) => state.removeCategory)
+  const resetCategories = useCategoryStore((state) => state.resetCategories)
 
   const [search, setSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingRecord, setEditingRecord] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [deletingId, setDeletingId] = useState(null)
+  const [deleteBlockedOpen, setDeleteBlockedOpen] = useState(false)
+  const [deleteBlockedContent, setDeleteBlockedContent] = useState('')
+
+  const openDeleteBlockedModal = useCallback((content) => {
+    setDeleteBlockedContent(content)
+    setDeleteBlockedOpen(true)
+  }, [])
+
+  const closeDeleteBlockedModal = useCallback(() => {
+    setDeleteBlockedOpen(false)
+    setDeleteBlockedContent('')
+  }, [])
 
   const levelWatch = Form.useWatch('level', form)
+  const isEditMode = Boolean(editingRecord)
+
+  useEffect(() => {
+    if (!modalOpen || isEditMode) return
+    if (levelWatch === 1) {
+      form.setFieldValue('attributeKeys', [])
+    }
+  }, [levelWatch, modalOpen, isEditMode, form])
 
   useEffect(() => {
     if (categoryTree.length === 0) {
@@ -89,7 +147,7 @@ export default function ProductCategories() {
   const openAddModal = () => {
     setEditingRecord(null)
     form.resetFields()
-    form.setFieldsValue({ level: 1 })
+    form.setFieldsValue({ level: 1, attributeKeys: [] })
     setModalOpen(true)
   }
 
@@ -99,6 +157,9 @@ export default function ProductCategories() {
       name: record.name,
       level: record.level,
       parent_id: record.level === 2 ? record.parent_id : undefined,
+      attributeKeys: record.attribute_schema?.keys?.length
+        ? [...record.attribute_schema.keys]
+        : [],
     })
     setModalOpen(true)
   }
@@ -115,20 +176,38 @@ export default function ProductCategories() {
       setSaving(true)
 
       if (editingRecord) {
-        await updateCategory(editingRecord.id, { name: values.name.trim() })
-        updateCategoryName(editingRecord.id, values.name.trim())
+        const payload = { name: values.name.trim() }
+        const isLevel2 = editingRecord.level === 2
+
+        if (isLevel2) {
+          const keys = (values.attributeKeys || [])
+            .map((key) => key?.trim())
+            .filter(Boolean)
+          payload.attribute_schema = keys.length > 0 ? { keys } : null
+        }
+
+        await updateCategory(editingRecord.id, payload)
         message.success('更新成功')
         closeModal()
       } else {
         const level = values.level
         const parentId = level === 1 ? 0 : values.parent_id
-        const response = await createCategory({
+        const payload = {
           name: values.name.trim(),
           level,
           parent_id: parentId,
-        })
-        const created = response?.data ?? response
-        addCategory(created)
+        }
+
+        if (level === 2 && values.attributeKeys?.length > 0) {
+          const keys = values.attributeKeys
+            .map((key) => key?.trim())
+            .filter(Boolean)
+          if (keys.length > 0) {
+            payload.attribute_schema = { keys }
+          }
+        }
+
+        await createCategory(payload)
         message.success('添加成功')
         closeModal()
       }
@@ -139,18 +218,28 @@ export default function ProductCategories() {
     }
   }
 
-  const handleDelete = async (id) => {
-    setDeletingId(id)
-    try {
-      await deleteCategory(id)
-      removeCategory(id)
-      message.success('删除成功')
-    } catch {
-      // 错误已由 request 拦截器 message.error 提示
-    } finally {
-      setDeletingId(null)
-    }
-  }
+  const handleDelete = useCallback(
+    async (id, record) => {
+      if (record?.level === 1 && hasChildCategories(id, flatCategories)) {
+        openDeleteBlockedModal(DELETE_BLOCKED_CONTENT.children)
+        return
+      }
+
+      try {
+        await deleteCategory(id)
+        message.success('删除成功')
+      } catch (error) {
+        const rawMsg = error?.response?.data?.msg || error?.message
+        const blockedContent = getDeleteBlockedContent(rawMsg)
+        if (blockedContent) {
+          openDeleteBlockedModal(blockedContent)
+          return
+        }
+        message.error(rawMsg || '删除失败，请重试')
+      }
+    },
+    [flatCategories, openDeleteBlockedModal],
+  )
 
   const columns = [
     {
@@ -186,7 +275,7 @@ export default function ProductCategories() {
       key: 'actions',
       width: 120,
       render: (_, record) => (
-        <Space size={4}>
+        <Space size={4} onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             className={styles.editLink}
@@ -195,18 +284,15 @@ export default function ProductCategories() {
             编辑
           </button>
           <Popconfirm
-            title="确定要删除该分类吗？"
-            description="若分类下存在商品或子分类，将无法删除"
-            okText="确定"
+            title="确认删除？"
+            description={getDeleteConfirmDescription(record.level)}
+            okText="删除"
             cancelText="取消"
-            onConfirm={() => handleDelete(record.id)}
+            okButtonProps={{ danger: true }}
+            onConfirm={() => handleDelete(record.id, record)}
           >
-            <button
-              type="button"
-              className={styles.deleteLink}
-              disabled={deletingId === record.id}
-            >
-              {deletingId === record.id ? '删除中…' : '删除'}
+            <button type="button" className={styles.deleteLink}>
+              删除
             </button>
           </Popconfirm>
         </Space>
@@ -214,18 +300,31 @@ export default function ProductCategories() {
     },
   ]
 
-  const isEditMode = Boolean(editingRecord)
   const showParentField = isEditMode
     ? editingRecord?.level === 2
     : levelWatch === 2
+  const showAttributeSchemaField = showParentField
 
   return (
     <PageLayout
       title="产品类型"
       actions={
-        <Button type="primary" onClick={openAddModal}>
-          + 添加类型
-        </Button>
+        <Space>
+          <Popconfirm
+            title="确认重置？"
+            description="将恢复为初始数据"
+            okText="确认"
+            cancelText="取消"
+            onConfirm={resetCategories}
+          >
+            <Button type="dashed" size="small">
+              重置Mock数据
+            </Button>
+          </Popconfirm>
+          <Button type="primary" onClick={openAddModal}>
+            + 添加类型
+          </Button>
+        </Space>
       }
     >
       <Breadcrumb
@@ -337,7 +436,64 @@ export default function ProductCategories() {
               />
             </Form.Item>
           ) : null}
+
+          <Form.Item noStyle shouldUpdate>
+            {() =>
+              showAttributeSchemaField ? (
+                <Form.Item
+                  label="规格模板（选填）"
+                  extra="设置后，该分类下添加 SKU 时这些规格为必填项"
+                >
+                  <Form.List name="attributeKeys">
+                    {(fields, { add, remove }) => (
+                      <>
+                        {fields.map(({ key, name, ...restField }) => (
+                          <div key={key} className={styles.attributeRow}>
+                            <Form.Item
+                              {...restField}
+                              name={name}
+                              rules={createAttributeKeyRules(form)}
+                              className={styles.attributeInputItem}
+                            >
+                              <Input placeholder="例：克重" maxLength={20} />
+                            </Form.Item>
+                            <MinusCircleOutlined
+                              className={styles.attributeRemoveIcon}
+                              onClick={() => remove(name)}
+                            />
+                          </div>
+                        ))}
+                        <Button
+                          type="dashed"
+                          block
+                          className={styles.addAttributeBtn}
+                          icon={<PlusOutlined />}
+                          disabled={fields.length >= MAX_ATTRIBUTE_KEYS}
+                          onClick={() => add('')}
+                        >
+                          添加规格维度
+                        </Button>
+                      </>
+                    )}
+                  </Form.List>
+                </Form.Item>
+              ) : null
+            }
+          </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="无法删除"
+        open={deleteBlockedOpen}
+        onOk={closeDeleteBlockedModal}
+        onCancel={closeDeleteBlockedModal}
+        okText="确定"
+        cancelButtonProps={{ style: { display: 'none' } }}
+        centered
+        destroyOnClose
+      >
+        {deleteBlockedContent}
       </Modal>
     </PageLayout>
   )

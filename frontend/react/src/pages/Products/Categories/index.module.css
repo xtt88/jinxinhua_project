@@ -106,11 +106,6 @@
   opacity: 0.85;
 }
 
-.deleteLink:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
 .tableWrapper :global(.ant-table-thead > tr > th) {
   font-family: var(--font-family-base);
   font-size: var(--font-label-md-size);
@@ -127,4 +122,33 @@
 
 .tableWrapper :global(.ant-table-tbody > tr:hover > td) {
   background: var(--color-surface-container-low);
+}
+
+.attributeRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.attributeInputItem {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.attributeRemoveIcon {
+  flex-shrink: 0;
+  margin-top: 10px;
+  color: var(--color-on-surface-variant);
+  font-size: 16px;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.attributeRemoveIcon:hover {
+  color: var(--color-error);
+}
+
+.addAttributeBtn {
+  width: 100%;
 }

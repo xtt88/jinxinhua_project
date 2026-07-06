@@ -10,8 +10,8 @@ import Dashboard from './pages/Dashboard'
 import Products from './pages/Products'
 import AddProduct from './pages/Products/AddProduct'
 import ProductCategories from './pages/Products/Categories'
-import OrdersDeliver from './pages/OrdersDeliver'
-import OrdersRefunds from './pages/OrdersRefunds'
+import OrderManagement from './pages/OrderManagement'
+import OrderDetail from './pages/OrderDetail'
 import Customers from './pages/Customers'
 import Settings from './pages/Settings'
 
@@ -45,9 +45,19 @@ export default function App() {
             <Route path="products/categories" element={<ProductCategories />} />
             <Route path="products/add" element={<AddProduct />} />
             <Route path="products/edit/:id" element={<AddProduct />} />
-            <Route path="orders" element={<Navigate to="/orders/deliver" replace />} />
-            <Route path="orders/deliver" element={<OrdersDeliver />} />
-            <Route path="orders/refunds" element={<OrdersRefunds />} />
+            <Route path="orders" element={<Navigate to="/ordermanagement" replace />} />
+            <Route path="orders/deliver" element={<Navigate to="/ordermanagement" replace />} />
+            <Route path="ordermanagement" element={<OrderManagement />} />
+            <Route
+              path="orders/refunds"
+              element={
+                <OrderManagement
+                  initialStatusFilter={5}
+                  initialActiveCard={5}
+                />
+              }
+            />
+            <Route path="orders/:id" element={<OrderDetail />} />
             <Route path="customers" element={<Customers />} />
             <Route path="settings" element={<Settings />} />
           </Route>
