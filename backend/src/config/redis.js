@@ -107,6 +107,39 @@ async function releaseStock(skuId, quantity) {
   await redis.incrby(stockKey(skuId), qty);
 }
 
+/**
+ * 分布式锁（SET NX EX），Redis 不可用时视为获取成功（单机降级）
+ * @param {string} key
+ * @param {number} ttlSec
+ * @returns {Promise<boolean>}
+ */
+async function acquireLock(key, ttlSec = 30) {
+  const redis = getRedis();
+  if (!redis) {
+    return true;
+  }
+  await connectRedis();
+  const result = await redis.set(key, "1", "EX", ttlSec, "NX");
+  return result === "OK";
+}
+
+/**
+ * 释放分布式锁
+ * @param {string} key
+ */
+async function releaseLock(key) {
+  const redis = getRedis();
+  if (!redis) {
+    return;
+  }
+  await connectRedis();
+  await redis.del(key);
+}
+
+function logisticsRefreshLockKey(orderNo) {
+  return `lock:logistics:refresh:${orderNo}`;
+}
+
 module.exports = {
   getRedis,
   connectRedis,
@@ -114,4 +147,7 @@ module.exports = {
   stockKey,
   preDeductStock,
   releaseStock,
+  acquireLock,
+  releaseLock,
+  logisticsRefreshLockKey,
 };

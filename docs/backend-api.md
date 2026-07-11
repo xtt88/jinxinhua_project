@@ -62,17 +62,72 @@
 | JWT | Header：`Authorization: Bearer <token>` |
 | JWT + Admin | B 端需 JWT 且 `role` 为员工角色（`adminMiddleware`） |
 
-### 1.3 订单状态枚举
+### 1.3 订单状态与配送方式
+
+#### 订单状态（`orders.status`，string enum）
+
+与 `backend/src/constants/orderStatus.js` 一致：
 
 | 值 | 含义 |
 |---|---|
-| 0 | 待付款 |
-| 1 | 已付款 |
-| 2 | 已发货 |
-| 3 | 已完成 |
-| 4 | 已取消 |
-| 5 | 退款中 |
-| 6 | 已退款 |
+| `pending_pay` | 待付款 |
+| `pending_ship` | 待发货（支付成功后进入此状态） |
+| `pending_receive` | 待收货（发货/排期后进入此状态） |
+| `completed` | 已完成 |
+| `cancelled` | 已取消 |
+| `refunding` | 退款中 |
+| `refunded` | 已退款 |
+
+**旧数字 status 迁移对照（仅供历史数据参考）：**
+
+| 旧值 | 新值 |
+|---|---|
+| 0 | `pending_pay` |
+| 1 | `pending_ship` |
+| 2 | `pending_receive` |
+| 3 | `completed` |
+| 4 | `cancelled` |
+| 5 | `refunding` |
+| 6 | `refunded` |
+
+**通用状态流转（`updateStatus` 内部使用，不含发货/确认配送）：**
+
+| 当前状态 | 可流转至 |
+|---|---|
+| `pending_pay` | `pending_ship`（支付回调）、`cancelled`（用户取消） |
+| `pending_ship` | `refunding`（退款流程，接口待实现） |
+| `pending_receive` | —（→ `completed` 走专用接口，见 B 端发货模块） |
+| `refunding` | `refunded` |
+| `completed` / `cancelled` / `refunded` | 不可再流转 |
+
+**发货相关状态跳转（专用接口，不走 PATCH）：**
+
+| 场景 | 接口 | 状态变化 |
+|---|---|---|
+| 快递发货 / 自行配送排期 | `POST /api/orders/:id/ship` | `pending_ship` → `pending_receive` |
+| 自行配送确认完成 | `POST /api/orders/:id/confirm-delivery` | `pending_receive` → `completed` |
+| 快递签收完成 | 快递鸟回调（待接入） | `pending_receive` → `completed` |
+
+#### 配送方式（`orders.express_way` / `products.express_way`）
+
+| 值 | 含义 |
+|---|---|
+| 0 | 快递发货 |
+| 1 | 自行配送 |
+
+> 历史商品 `products.express_way` 为 `NULL` 时，创建订单校验按 **0（快递发货）** 处理。数据修复 SQL：`backend/scripts/fix_products_express_way_null.sql`
+
+#### 订单相关错误码（44xxx 节选）
+
+| code | 常量 | 场景 |
+|---|---|---|
+| 44005 | `ORDER_EXPRESS_WAY_MISMATCH` | 下单 items 配送方式不一致 |
+| 44006 | `ORDER_SHIP_INVALID` | 非 `pending_ship` 调用发货 |
+| 44007 | `ORDER_SHIP_PARAMS_INVALID` | 发货参数缺失、格式错误或字段互斥 |
+| 44008 | `ORDER_SHIPPER_NAME_REQUIRED` | 顺丰（SF）等需 `customer_name` 的快递公司缺该字段 |
+| 44009 | `ORDER_CONFIRM_NOT_SELF` | 快递订单误调确认配送 |
+| 44010 | `ORDER_SHIP_TIME_REQUIRED` | 未排期就确认配送 |
+| 44011 | `ORDER_CONFIRM_STATUS_INVALID` | 非 `pending_receive` 调用确认配送 |
 
 ### 1.4 规格相关字段（categories / products / skus）
 
@@ -89,7 +144,7 @@
 
 ---
 
-## 二、C 端业务接口（15）
+## 二、C 端业务接口（16）
 
 ### 2.1 认证模块
 
@@ -303,6 +358,8 @@
 { "code": "SUCCESS", "message": "成功" }
 ```
 
+支付成功后将订单状态更新为 `pending_ship`，并写入 `wx_pay_no`、`pay_time`（不涉及发货字段）。
+
 **归属：** `controllers/client/order.controller.js` → `payNotify`
 
 ---
@@ -325,7 +382,9 @@
 | `page` | number | 当前页 |
 | `pageSize` | number | 每页条数 |
 
-**OrderSummary：** `id, order_no, user_id, total_amount, pay_amount, status, pay_time, created_at, updated_at`
+**OrderSummary：** `id, order_no, user_id, total_amount, pay_amount, status, express_way, shipper_code, tracking_no, ship_time, pay_time, created_at, updated_at`
+
+> C 端列表/详情/创建/取消响应 **不返回** `customer_name`（寄件人手机尾号，B 端履约内部字段）。其余配送相关字段（`express_way`、`shipper_code`、`tracking_no`、`ship_time`）对买家可见。
 
 **归属：** `controllers/client/order.controller.js` → `getList`
 
@@ -333,7 +392,7 @@
 
 #### POST `/api/orders`
 
-创建订单（需 JWT）。
+创建订单（需 JWT）。同一订单内所有商品的 `express_way` 必须一致（`NULL` 按 0 处理），否则返回 `44005`。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -345,7 +404,23 @@
 | Body | `address_snap` | object | 否 | 地址快照 |
 | Body | `remark` | string | 否 | 备注 |
 
-**出参 `data`：** Order 完整对象
+**错误 `44005` 出参 `data` 示例：**
+
+```json
+{
+  "groups": {
+    "0": [101, 102],
+    "1": [203]
+  }
+}
+```
+
+key 为 `express_way`，value 为对应 `product_id` 数组。
+商品 ID 为 101 和 102 的商品，它们的 express_way 是 0（普通快递）。
+商品 ID 为 203 的商品，它的 express_way 是 1（线下配送）。
+“您的订单中包含多种配送方式（商品101、102为普通快递，商品203为同城闪送），请拆单或统一选择配送方式”
+
+**出参 `data`：** Order 完整对象（不含 `customer_name`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -354,10 +429,14 @@
 | `user_id` | number | 用户 ID |
 | `address_id` | number \| null | 地址 ID |
 | `address_snap` | object \| null | 地址快照 |
-| `total_amount` | number | 商品总额（分） |
-| `freight` | number | 运费（分，当前固定 0） |
-| `pay_amount` | number | 应付金额（分） |
-| `status` | number | 初始为 0（待付款） |
+| `total_amount` | number | 商品总额 |
+| `freight` | number | 运费（当前固定 0） |
+| `pay_amount` | number | 应付金额 |
+| `status` | string | 初始为 `pending_pay` |
+| `express_way` | number | 0=快递发货，1=自行配送（取自商品） |
+| `tracking_no` | string \| null | 快递单号 |
+| `shipper_code` | string \| null | 快递公司编码（快递鸟 ShipperCode） |
+| `ship_time` | string \| null | 预计送达日（`YYYY-MM-DD`，自行配送） |
 | `pay_time` | string \| null | 支付时间 |
 | `wx_pay_no` | string \| null | 微信支付单号 |
 | `remark` | string \| null | 备注 |
@@ -376,7 +455,7 @@
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**出参 `data`：** Order + `items: OrderItem[]`
+**出参 `data`：** Order + `items: OrderItem[]`（Order 字段同 POST 创建出参；不含 `customer_name`）
 
 **OrderItem：**
 
@@ -408,15 +487,32 @@
 
 #### POST `/api/orders/:id/cancel`
 
-取消待付款订单（需 JWT）。
+取消待付款订单（需 JWT）。仅 `status=pending_pay` 可取消。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**出参 `data`：** 更新后的 Order（`status=4`）
+**出参 `data`：** 更新后的 Order（`status=cancelled`，不含 `customer_name`）
 
 **归属：** `controllers/client/order.controller.js` → `cancelOrder`
+
+---
+
+#### GET `/api/shippers`
+
+支持的快递公司列表（公开，无需 JWT）。供 C 端订单详情将 `shipper_code` 映射为中文名称。
+
+**出参 `data`：** `Shipper[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `code` | string | 快递鸟 ShipperCode（提交用） |
+| `name` | string | 中文名称（展示用） |
+| `requireCustomerName` | boolean | 发货时是否需填 `customer_name`（C 端仅展示，发货校验在 B 端） |
+
+**归属：** `controllers/shippers.controller.js` → `getList`  
+**路由：** `routes/shippers.routes.js`
 
 ---
 
@@ -852,13 +948,13 @@ attributes_hash = SHA256(hashInput)
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| Query | `status` | number | 否 | 订单状态筛选 |
+| Query | `status` | string | 否 | 订单状态筛选（enum 字符串，见 §1.3） |
 | Query | `order_no` | string | 否 | 订单号精确匹配 |
 | Query | `page` | number | 否 | 默认 1 |
 | Query | `pageSize` | number | 否 | 默认 20，最大 100 |
 
 **出参 `data`：** `{ list, total, page, pageSize }`  
-**list 项额外字段：** `wx_pay_no`
+**list 项字段：** OrderSummary 字段 + `wx_pay_no`、`shipper_code`、`customer_name`
 
 **归属：** `controllers/admin/order.controller.js` → `getList`
 
@@ -868,34 +964,65 @@ attributes_hash = SHA256(hashInput)
 
 订单详情（含明细，不限用户）。
 
-**出参结构同 C 端订单详情。**
+**出参 `data`：** Order + `items: OrderItem[]`（**含** `customer_name` 等完整履约字段，与 C 端裁剪策略不同）
 
 **归属：** `controllers/admin/order.controller.js` → `getDetail`
 
 ---
 
-#### PATCH `/api/orders/:id/status`
+#### POST `/api/orders/:id/ship`
 
-更新订单状态（遵循状态机，不可跨级跳转）。
+B 端发货 / 排期配送（需 JWT + Admin）。仅 `status=pending_ship` 可调用；成功后 `status` → `pending_receive`，并触发订单通知占位（`shipped`）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
-| Body | `status` | number | 是 | 0~6 合法状态值 |
 
-**状态流转规则：**
+**Body（按 `order.express_way` 分支，互斥）：**
 
-| 当前状态 | 可流转至 |
-|---|---|
-| 0 待付款 | 1 已付款、4 已取消 |
-| 1 已付款 | 2 已发货、5 退款中 |
-| 2 已发货 | 3 已完成 |
-| 5 退款中 | 6 已退款 |
-| 3/4/6 | 不可再流转 |
+| express_way | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| 0 快递发货 | `shipper_code` | string | 是 | 快递鸟 ShipperCode |
+| 0 快递发货 | `tracking_no` | string | 是 | 快递单号 |
+| 0 快递发货 | `customer_name` | string | 条件 | `requireCustomerName=true` 的快递公司必填（当前为 SF，见 `GET /api/shippers`） |
+| 1 自行配送 | `ship_time` | string | 是 | 预计送达日，`YYYY-MM-DD` |
 
-**出参 `data`：** 更新后的 Order
+**错误码：** `44006`（状态不符）、`44007`（参数/互斥字段）、`44008`（缺 customer_name）
 
-**归属：** `controllers/admin/order.controller.js` → `updateStatus`
+**出参 `data`：** 更新后的 Order（完整字段）
+
+**归属：** `controllers/admin/order.controller.js` → `shipOrder`
+
+---
+
+#### POST `/api/orders/:id/confirm-delivery`
+
+B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已排期、状态为 `pending_receive` 时可调用；成功后 `status` → `completed`，并触发订单通知占位（`delivered`）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 订单 ID |
+
+**Body：** 无
+
+**错误码：** `44009`（非自行配送）、`44010`（未排期）、`44011`（状态非 pending_receive）
+
+**出参 `data`：** 更新后的 Order（完整字段）
+
+**归属：** `controllers/admin/order.controller.js` → `confirmDelivery`
+
+> 快递发货订单的「签收 → completed」由快递鸟回调接入（待实现），本次不提供手动完成接口。
+
+---
+
+#### GET `/api/shippers`
+
+支持的快递公司列表（需 JWT + Admin）。B 端发货表单下拉框：展示 `name`，提交 `code`；`requireCustomerName` 用于控制是否展示/必填寄件人手机尾号输入框。
+
+**出参 `data`：** 同 C 端 `GET /api/shippers`（`Shipper[]`）
+
+**归属：** `controllers/shippers.controller.js` → `getList`  
+**路由：** `routes/shippers.routes.js`
 
 ---
 
@@ -969,9 +1096,10 @@ Query 参数同 B 端 `GET /api/orders`。
 | POST | `/api/orders` | JWT | `client/order.controller` → `createOrder` |
 | GET | `/api/orders/:id` | JWT | `client/order.controller` → `getDetail` |
 | POST | `/api/orders/:id/cancel` | JWT | `client/order.controller` → `cancelOrder` |
+| GET | `/api/shippers` | 无 | `shippers.controller` → `getList` |
 | POST | `/api/upload/image` | JWT | `upload.controller` → `uploadImage` |
 
-### B 端（23）
+### B 端（25）
 
 | 方法 | 路由 | 鉴权 | Controller 方法 |
 |---|---|---|---|
@@ -994,7 +1122,9 @@ Query 参数同 B 端 `GET /api/orders`。
 | DELETE | `/api/skus/:id` | JWT+Admin | `admin/product.controller` → `deleteSku` |
 | GET | `/api/orders` | JWT+Admin | `admin/order.controller` → `getList` |
 | GET | `/api/orders/:id` | JWT+Admin | `admin/order.controller` → `getDetail` |
-| PATCH | `/api/orders/:id/status` | JWT+Admin | `admin/order.controller` → `updateStatus` |
+| POST | `/api/orders/:id/ship` | JWT+Admin | `admin/order.controller` → `shipOrder` |
+| POST | `/api/orders/:id/confirm-delivery` | JWT+Admin | `admin/order.controller` → `confirmDelivery` |
+| GET | `/api/shippers` | JWT+Admin | `shippers.controller` → `getList` |
 | GET | `/api/export/products` | JWT+Admin | `admin/export.controller` → `exportProducts` |
 | GET | `/api/export/orders` | JWT+Admin | `admin/export.controller` → `exportOrders` |
 | POST | `/api/upload/image` | JWT+Admin | `upload.controller` → `uploadImage` |
@@ -1010,6 +1140,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | `routes/client/product.routes.js` | `/api/products` | C 端 |
 | `routes/client/cart.routes.js` | `/api/cart` | C 端 |
 | `routes/client/order.routes.js` | `/api/orders` | C 端 |
+| `routes/shippers.routes.js` | `/api/shippers` | C 端 / B 端 |
 | `routes/upload.routes.js` | `/api/upload` | C 端 / B 端 |
 | `routes/admin/auth.routes.js` | `/api/auth` | B 端 |
 | `routes/admin/index.js` | `/api` | B 端（含 `/auth/me`） |
@@ -1020,7 +1151,7 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ---
 
-## 七、数据模型（categories / products / skus）
+## 七、数据模型（categories / products / skus / orders）
 
 > 与当前 MySQL 表结构及 Model 层字段对齐，供联调与 Postman 测试参考。
 
@@ -1048,6 +1179,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | `attribute_keys` | json | 是 | 规格维度数组；创建时从分类模板预填，SKU 创建时并集回写 |
 | `main_images` | json | 是 | 主图 URL 数组 |
 | `status` | tinyint | 否 | 0=下架，1=上架 |
+| `express_way` | tinyint | 是 | 0=快递发货，1=自行配送；历史 NULL 按 0 处理 |
 | `created_at` | datetime | 否 | 创建时间 |
 | `updated_at` | datetime | 否 | 更新时间 |
 
@@ -1068,7 +1200,31 @@ Query 参数同 B 端 `GET /api/orders`。
 
 **索引：** `(product_id, attributes_hash)` 唯一，保证同商品下规格组合不重复。
 
-### 7.4 业务流程速览
+### 7.4 `orders`
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int | 否 | 主键，自增 |
+| `order_no` | varchar(32) | 否 | 订单号 |
+| `user_id` | int | 否 | 用户 ID |
+| `address_id` | int | 是 | 收货地址 ID |
+| `address_snap` | json | 是 | 下单时地址快照 |
+| `total_amount` | decimal(10,2) | 否 | 商品总额 |
+| `freight` | decimal(10,2) | 否 | 运费 |
+| `pay_amount` | decimal(10,2) | 否 | 实付金额 |
+| `status` | enum | 否 | 见 §1.3 |
+| `express_way` | tinyint | 否 | 0=快递发货，1=自行配送 |
+| `tracking_no` | varchar(100) | 是 | 快递单号 |
+| `shipper_code` | varchar | 是 | 快递鸟 ShipperCode |
+| `customer_name` | varchar | 是 | 寄件人手机尾号（B 端履约字段，C 端接口不返回） |
+| `ship_time` | date | 是 | 预计送达日（自行配送） |
+| `pay_time` | datetime | 是 | 支付时间 |
+| `wx_pay_no` | varchar(64) | 是 | 微信支付单号 |
+| `remark` | varchar(255) | 是 | 用户备注 |
+| `created_at` | datetime | 否 | 创建时间 |
+| `updated_at` | datetime | 否 | 更新时间 |
+
+### 7.5 业务流程速览
 
 ```
 二级分类.attribute_schema.keys

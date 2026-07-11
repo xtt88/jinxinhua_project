@@ -101,7 +101,7 @@ async function findById(id) {
   const pool = getPool();
   const [rows] = await pool.query(
     `SELECT id, category_id, brand_name, product_name, description, min_price, sales_count,
-            main_images, attribute_keys, status, created_at, updated_at
+            main_images, attribute_keys, status, express_way, created_at, updated_at
      FROM products WHERE id = ? LIMIT 1`,
     [id]
   );
