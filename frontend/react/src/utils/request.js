@@ -87,6 +87,9 @@ const request = {
   put(url, data, config) {
     return axiosInstance.put(url, data, config)
   },
+  patch(url, data, config) {
+    return axiosInstance.patch(url, data, config)
+  },
   delete(url, config) {
     return axiosInstance.delete(url, config)
   },

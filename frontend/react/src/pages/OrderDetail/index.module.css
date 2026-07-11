@@ -1,0 +1,325 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.progressPanel {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-lg) var(--spacing-md);
+}
+
+.progressRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+}
+
+.steps {
+  flex: 1;
+  min-width: 0;
+}
+
+.branchTag {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--rounded-sm);
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+}
+
+.branchNeutral {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.branchDanger {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface-container-lowest));
+  color: var(--color-error);
+}
+
+.topGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-md);
+}
+
+.bottomGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--spacing-md);
+}
+
+.card {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-md);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-headline-sm-size);
+  font-weight: var(--font-headline-sm-weight);
+  line-height: var(--font-headline-sm-line-height);
+  color: var(--color-on-surface);
+}
+
+.cardTitleBar {
+  width: var(--spacing-xs);
+  height: var(--spacing-md);
+  border-radius: var(--rounded-sm);
+  background: var(--color-primary-container);
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--spacing-sm);
+  border-radius: var(--rounded-sm);
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+}
+
+.tonePending {
+  background: color-mix(in srgb, var(--color-tertiary-container) 16%, var(--color-surface-container-lowest));
+  color: var(--color-tertiary-container);
+}
+
+.tonePaid {
+  background: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface-container-lowest));
+  color: var(--color-secondary);
+}
+
+.toneShipped {
+  background: color-mix(in srgb, var(--color-primary-container) 14%, var(--color-surface-container-lowest));
+  color: var(--color-primary-container);
+}
+
+.toneSuccess {
+  background: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface-container-lowest));
+  color: var(--color-secondary);
+}
+
+.toneNeutral {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.toneWarning {
+  background: color-mix(in srgb, var(--color-tertiary-container) 16%, var(--color-surface-container-lowest));
+  color: var(--color-tertiary-container);
+}
+
+.toneDanger {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface-container-lowest));
+  color: var(--color-error);
+}
+
+.remarkEmpty {
+  font-style: italic;
+  color: var(--color-on-surface-variant);
+}
+
+.recipientList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.recipientItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+}
+
+.recipientIcon {
+  flex-shrink: 0;
+  margin-top: var(--spacing-xs);
+  color: var(--color-on-surface-variant);
+  font-size: var(--font-body-md-size);
+}
+
+.recipientContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.recipientLabel {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.recipientValue {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.recipientEmpty {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.tableWrapper :global(.ant-table-thead > tr > th) {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container-lowest);
+}
+
+.thumbnail {
+  width: calc(var(--spacing-md) * 3);
+  height: calc(var(--spacing-md) * 3);
+  border-radius: var(--rounded-default);
+  object-fit: cover;
+}
+
+.thumbnailPlaceholder {
+  width: calc(var(--spacing-md) * 3);
+  height: calc(var(--spacing-md) * 3);
+  border-radius: var(--rounded-default);
+  background: var(--color-surface-container);
+}
+
+.productName {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.summaryRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--color-outline-variant);
+}
+
+.summaryItem {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.summaryValue {
+  min-width: calc(var(--spacing-md) * 8);
+  text-align: right;
+  color: var(--color-on-surface);
+}
+
+.summaryPayable {
+  font-size: var(--font-headline-sm-size);
+  font-weight: var(--font-headline-sm-weight);
+  color: var(--color-primary-container);
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.timelineItem {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.timelineDot {
+  flex-shrink: 0;
+  width: var(--spacing-sm);
+  height: var(--spacing-sm);
+  margin-top: var(--spacing-xs);
+  border-radius: var(--rounded-full);
+  background: var(--color-primary-container);
+}
+
+.timelineDotMuted {
+  background: var(--color-outline-variant);
+}
+
+.timelineBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.timelineLabel {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  font-weight: var(--font-headline-sm-weight);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.timelineLabelMuted {
+  color: var(--color-on-surface-variant);
+}
+
+.timelineTime {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-sm-size);
+  line-height: var(--font-body-sm-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.exportBtn {
+  color: var(--color-on-surface-variant);
+}
+
+.refundBtn {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+@media (max-width: 960px) {
+  .topGrid,
+  .bottomGrid {
+    grid-template-columns: 1fr;
+  }
+}

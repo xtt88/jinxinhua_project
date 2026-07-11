@@ -137,12 +137,12 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `id` | number | 分类 ID |
-| `parent_id` | number | 父分类 ID，一级为 0 |
-| `name` | string | 分类名 |
-| `level` | number | 1=一级，2=二级 |
-| `attribute_schema` | object \| null | 规格模板；一级为 `null`，二级可能有 `{ "keys": string[] }` |
-| `children` | array | 子分类（仅一级节点有，子节点字段同上） |
+| `id` | number | 分类 ID（对应表 `categories.id`，int 自增） |
+| `parent_id` | number | 父分类 ID；一级为 `0`，二级为对应一级分类 ID（对应表 `categories.parent_id`，int，默认 `0`） |
+| `name` | string | 分类名（对应表 `categories.name`，varchar(50)） |
+| `level` | number | 1=一级，2=二级（对应表 `categories.level`，tinyint，默认 `1`） |
+| `attribute_schema` | object \| null | 规格模板（对应表 `categories.attribute_schema`，json）；一级为 `null`，二级可能有 `{ "keys": string[] }` |
+| `children` | array | 子分类（仅一级节点有；**接口组装字段，非数据库列**） |
 
 **归属：** `controllers/client/product.controller.js` → `getCategoryTree`
 
@@ -489,17 +489,19 @@
 
 ### 3.2 分类模块
 
+**`categories` 表结构（共 5 列）：**
+
+| 字段 | 类型 | 非空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | int | 是 | — | 主键，自增 |
+| `parent_id` | int | 否 | `0` | 父分类 ID；一级为 `0`，二级为一级分类 `id` |
+| `name` | varchar(50) | 是 | — | 分类名称 |
+| `level` | tinyint | 是 | `1` | 1=一级，2=二级 |
+| `attribute_schema` | json | 否 | `null` | 规格模板，格式 `{ "keys": string[] }`；**仅二级分类使用** |
+
+> 分类仅支持 **两级**（一级 + 二级），无 `created_at`、`sort` 等扩展字段。
+
 > **规格模板规则：** `attribute_schema` 仅允许在**二级分类**（`level=2`）上设置。一级分类创建/更新时若 body 含 `attribute_schema` 字段，返回 **400**：`一级分类不支持设置规格模板`。
-
-**Category 对象字段：**
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `id` | number | 分类 ID |
-| `parent_id` | number | 父分类 ID |
-| `name` | string | 分类名 |
-| `level` | number | 1=一级，2=二级 |
-| `attribute_schema` | object \| null | 规格模板，格式 `{ "keys": string[] }`；一级恒为 `null` |
 
 #### GET `/api/products/categories/tree`
 
@@ -519,7 +521,7 @@
 |---|---|---|---|---|
 | Body | `name` | string | 是 | 分类名，≤50 字符 |
 | Body | `level` | number | 是 | 1=一级，2=二级 |
-| Body | `parent_id` | number | 是 | 一级填 0；二级填有效一级分类 ID |
+| Body | `parent_id` | number | 是 | 一级填 `0`；二级填有效一级分类 ID（写入表 `parent_id` 列） |
 | Body | `attribute_schema` | object | 否 | 规格模板，**仅 `level=2` 时可传**；格式 `{ "keys": ["克重", "规格"] }`，`keys` 为字符串数组 |
 
 **校验规则：**
@@ -541,7 +543,7 @@
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 分类 ID |
-| Body | `name` | string | 是 | 新名称 |
+| Body | `name` | string | 是 | 新名称，≤50 字符 |
 | Body | `attribute_schema` | object \| null | 否 | 规格模板；**仅当该分类为二级时可传**；传 `null` 表示清空模板 |
 
 **校验规则：**
@@ -549,7 +551,7 @@
 1. 若当前分类为一级（`level=1`）且 body 含 `attribute_schema` → **400**：`一级分类不支持设置规格模板`
 2. 二级分类传入 `attribute_schema` 时，格式校验同创建接口
 
-**出参 `data`：** 更新后的 Category 对象
+**出参 `data`：** 更新后的 Category 对象（含 `attribute_schema`）
 
 **归属：** `controllers/admin/product.controller.js` → `updateCategory`
 
