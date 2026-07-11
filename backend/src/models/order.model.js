@@ -444,6 +444,25 @@ async function confirmDelivery(id) {
   return findById(id);
 }
 
+/**
+ * 快递鸟签收回调完成订单（乐观锁：仅 pending_receive 可更新）
+ * @param {number} id
+ * @returns {Promise<{ completed: boolean, order: object|null }>}
+ */
+async function completeFromLogistics(id) {
+  const pool = getPool();
+  const [result] = await pool.query(
+    `UPDATE orders SET status = ? WHERE id = ? AND status = ?`,
+    [OrderStatus.COMPLETED, id, OrderStatus.PENDING_RECEIVE]
+  );
+
+  const order = await findById(id);
+  return {
+    completed: result.affectedRows === 1,
+    order,
+  };
+}
+
 module.exports = {
   findById,
   findByOrderNo,
@@ -454,5 +473,6 @@ module.exports = {
   updateStatus,
   shipOrder,
   confirmDelivery,
+  completeFromLogistics,
   generateOrderNo,
 };

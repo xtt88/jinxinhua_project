@@ -1,6 +1,8 @@
 const { ErrorCode } = require("../../constants/errorCode");
+const { ExpressWay } = require("../../constants/expressWay");
 const { success, fail } = require("../../utils/response");
 const orderModel = require("../../models/order.model");
+const logisticsService = require("../../services/logistics.service");
 const {
   notifyOrderStatusChange,
   OrderNotifyEvent,
@@ -74,6 +76,19 @@ async function shipOrder(req, res, next) {
     }
 
     await notifyOrderStatusChange(id, OrderNotifyEvent.SHIPPED);
+
+    if (updated.express_way === ExpressWay.COURIER) {
+      try {
+        await logisticsService.onOrderShipped(updated);
+      } catch (err) {
+        console.error(
+          "[logistics] onOrderShipped failed",
+          updated.order_no,
+          err.message
+        );
+      }
+    }
+
     success(res, updated);
   } catch (err) {
     next(err);
@@ -107,7 +122,38 @@ async function confirmDelivery(req, res, next) {
     }
 
     await notifyOrderStatusChange(id, OrderNotifyEvent.DELIVERED);
+    await logisticsService.tryUnsubscribeOnTerminalStatus(updated);
     success(res, updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * B 端查询订单物流（Admin 不限本人）
+ * GET /api/orders/:id/logistics
+ */
+async function getLogistics(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!id) {
+      return fail(res, {
+        code: ErrorCode.ORDER_ID_INVALID,
+        msg: "无效的订单 id",
+      });
+    }
+
+    const order = await orderModel.findById(id);
+    if (!order) {
+      return fail(res, {
+        code: ErrorCode.ORDER_NOT_FOUND,
+        msg: "订单不存在",
+        httpStatus: 404,
+      });
+    }
+
+    const data = await logisticsService.getLogisticsForOrder(order);
+    success(res, data);
   } catch (err) {
     next(err);
   }
@@ -118,4 +164,5 @@ module.exports = {
   getDetail,
   shipOrder,
   confirmDelivery,
+  getLogistics,
 };

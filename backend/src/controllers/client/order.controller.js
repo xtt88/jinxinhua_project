@@ -5,6 +5,7 @@ const { success, fail } = require("../../utils/response");
 const orderModel = require("../../models/order.model");
 const productModel = require("../../models/product.model");
 const paymentService = require("../../services/payment.service");
+const logisticsService = require("../../services/logistics.service");
 const { preDeductStock, releaseStock } = require("../../config/redis");
 
 /** C 端不展示的订单内部字段（寄件人手机尾号，仅 B 端履约使用） */
@@ -216,6 +217,7 @@ async function cancelOrder(req, res, next) {
     }
 
     const updated = await orderModel.updateStatus(id, OrderStatus.CANCELLED);
+    await logisticsService.tryUnsubscribeOnTerminalStatus(updated);
     success(res, sanitizeOrderForClient(updated));
   } catch (err) {
     next(err);
@@ -235,10 +237,41 @@ async function payNotify(req, res, next) {
   }
 }
 
+/**
+ * C 端查询订单物流（JWT，仅本人订单）
+ * GET /api/orders/:id/logistics
+ */
+async function getLogistics(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!id) {
+      return fail(res, {
+        code: ErrorCode.ORDER_ID_INVALID,
+        msg: "无效的订单 id",
+      });
+    }
+
+    const order = await orderModel.findById(id);
+    if (!order || order.user_id !== req.user.id) {
+      return fail(res, {
+        code: ErrorCode.ORDER_NOT_FOUND,
+        msg: "订单不存在",
+        httpStatus: 404,
+      });
+    }
+
+    const data = await logisticsService.getLogisticsForOrder(order);
+    success(res, data);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getList,
   getDetail,
   createOrder,
   cancelOrder,
   payNotify,
+  getLogistics,
 };

@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import useAuthStore from './store/authStore'
+import { devBypassLogin } from './config/devBypass'
 import { antdTheme } from './styles/antd-theme'
 import AuthGuard from './components/AuthGuard'
 import AdminLayout from './layouts/AdminLayout'
@@ -16,7 +17,7 @@ import Settings from './pages/Settings'
 function LoginGate() {
   const isAuthenticated = useAuthStore((state) => Boolean(state.token))
 
-  if (isAuthenticated) {
+  if (devBypassLogin || isAuthenticated) {
     return <Navigate to="/dashboard" replace />
   }
 

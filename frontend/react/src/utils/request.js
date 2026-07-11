@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { message } from 'antd'
+import { devBypassLogin } from '../config/devBypass'
 import useAuthStore, { getAuthToken } from '../store/authStore'
 
 /** 1002=未登录/凭证无效；1003=无权限，不应清 token */
@@ -15,6 +16,8 @@ export class ApiError extends Error {
 }
 
 function redirectToLogin() {
+  if (devBypassLogin) return
+
   useAuthStore.getState().clearAuth()
   if (window.location.pathname !== '/login') {
     window.location.href = '/login'
