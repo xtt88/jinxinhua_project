@@ -1,0 +1,426 @@
+const crypto = require("crypto");
+const { ExpressWay } = require("../constants/expressWay");
+const { OrderStatus } = require("../constants/orderStatus");
+const {
+  LogisticsState,
+  LogisticsStateLabel,
+  mapKdniaoRawState,
+  formatTracksForClient,
+} = require("../constants/logisticsState");
+const { logisticsConfig } = require("../config/kdniao");
+const { getLogisticsTrackRepo } = require("../repositories");
+const orderModel = require("../models/order.model");
+const kdniaoService = require("./kdniao.service");
+const {
+  notifyOrderStatusChange,
+  OrderNotifyEvent,
+} = require("./orderNotify.service");
+const {
+  acquireLock,
+  releaseLock,
+  logisticsRefreshLockKey,
+} = require("../config/redis");
+
+const TERMINAL_ORDER_STATUSES = new Set([
+  OrderStatus.COMPLETED,
+  OrderStatus.CANCELLED,
+  OrderStatus.REFUNDED,
+]);
+
+// TODO(refund-backlog): 退款审核接口（docs/backend-api.md 标注待实现）上线时，
+// 须在对应 controller 审核通过/进入 refunding 时调用 tryUnsubscribeOnTerminalStatus。
+// 当前 gap：已发货且 is_subscribed=1 的订单一旦进入 refunding，会持续占用快递鸟订阅额度；
+// TERMINAL_ORDER_STATUSES 不含 refunding，亦无退款路径兜底，无定时任务清理。
+
+const DELAY_HINT = "物流信息可能稍有延迟";
+
+/**
+ * @param {Array<{AcceptTime?: string, AcceptStation?: string}>|null|undefined} tracks
+ * @returns {string}
+ */
+function buildTracksFingerprint(tracks) {
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    return "empty";
+  }
+  const latest = tracks[0];
+  const payload = `${latest.AcceptTime || ""}|${latest.AcceptStation || ""}|${tracks.length}`;
+  return crypto.createHash("md5").update(payload, "utf8").digest("hex");
+}
+
+function isTerminalOrderStatus(status) {
+  return TERMINAL_ORDER_STATUSES.has(status);
+}
+
+function shouldStopTracking(trackRecord, orderStatus) {
+  if (isTerminalOrderStatus(orderStatus)) {
+    return true;
+  }
+  if (trackRecord && Number(trackRecord.state) === LogisticsState.DELIVERED) {
+    return true;
+  }
+  return false;
+}
+
+function parseDate(value) {
+  if (!value) {
+    return null;
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function isStale(lastUpdateTime) {
+  const date = parseDate(lastUpdateTime);
+  if (!date) {
+    return true;
+  }
+  const staleMs = logisticsConfig.staleMinutes * 60 * 1000;
+  return Date.now() - date.getTime() > staleMs;
+}
+
+/**
+ * 从 orders 权威字段构建快递鸟查询参数
+ * @param {object} order
+ */
+function buildKdniaoParamsFromOrder(order) {
+  return {
+    shipperCode: order.shipper_code,
+    logisticCode: order.tracking_no,
+    customerName: order.customer_name || undefined,
+  };
+}
+
+/**
+ * 解析快递鸟即时查询 / 回调中的轨迹数据
+ * @param {object} data
+ */
+function parseKdniaoTracePayload(data) {
+  const rawState = data.State != null ? Number(data.State) : null;
+  const state = mapKdniaoRawState(rawState);
+  const traces = Array.isArray(data.Traces) ? data.Traces : [];
+  return {
+    state,
+    raw_state: Number.isFinite(rawState) ? rawState : null,
+    tracks_json: traces,
+    last_update_time: new Date(),
+  };
+}
+
+async function recordApiCall(orderNo) {
+  const repo = getLogisticsTrackRepo();
+  await repo.incrementApiRequestCount(orderNo);
+}
+
+/**
+ * 发货成功后：镜像写入 tracks 并订阅快递鸟（失败不回滚发货）
+ * @param {object} order 发货后的订单对象
+ */
+async function onOrderShipped(order) {
+  if (!order || order.express_way !== ExpressWay.COURIER) {
+    return;
+  }
+
+  const repo = getLogisticsTrackRepo();
+  const orderNo = order.order_no;
+  const logisticCode = String(order.tracking_no || "").trim();
+  const shipperCode = String(order.shipper_code || "").trim();
+
+  if (!orderNo || !logisticCode || !shipperCode) {
+    console.warn("[logistics] onOrderShipped skip: missing tracking fields", orderNo);
+    return;
+  }
+
+  let track = await repo.findByOrderNo(orderNo);
+  if (!track) {
+    track = await repo.createOnShip({
+      order_no: orderNo,
+      logistic_code: logisticCode,
+      shipper_code: shipperCode,
+    });
+  }
+
+  try {
+    const result = await kdniaoService.subscribeTrace({
+      shipperCode,
+      logisticCode,
+      customerName: order.customer_name || undefined,
+    });
+    await recordApiCall(orderNo);
+
+    if (result && result.Success) {
+      await repo.updateByOrderNo(orderNo, {
+        is_subscribed: 1,
+        subscribe_time: new Date(),
+        error_message: null,
+      });
+    } else {
+      const reason = (result && result.Reason) || "订阅失败";
+      await repo.updateByOrderNo(orderNo, {
+        error_message: String(reason).slice(0, 2000),
+      });
+      console.error("[logistics] subscribe failed", orderNo, reason);
+    }
+  } catch (err) {
+    await repo.updateByOrderNo(orderNo, {
+      error_message: String(err.message || err).slice(0, 2000),
+    });
+    console.error("[logistics] subscribe error", orderNo, err.message);
+    throw err;
+  }
+}
+
+/**
+ * 取消在途监控订阅（本地标记 + 可选 API）
+ * @param {string} orderNo
+ */
+async function cancelSubscription(orderNo) {
+  const repo = getLogisticsTrackRepo();
+  const track = await repo.findByOrderNo(orderNo);
+  if (!track || !track.is_subscribed) {
+    return;
+  }
+
+  await repo.updateByOrderNo(orderNo, {
+    is_subscribed: 0,
+  });
+  console.log("[logistics] subscription cancelled", orderNo);
+}
+
+/**
+ * 订单进入终态时由 controller 调用，避免 order.model 循环依赖。
+ * 已接入：cancelOrder(cancelled)、confirmDelivery(completed)。
+ * 未接入：退款审核（refunding/refunded）——见文件顶部 TODO(refund-backlog)。
+ * @param {object} order
+ */
+async function tryUnsubscribeOnTerminalStatus(order) {
+  if (!order || !order.order_no) {
+    return;
+  }
+  if (!isTerminalOrderStatus(order.status)) {
+    return;
+  }
+  try {
+    await cancelSubscription(order.order_no);
+  } catch (err) {
+    console.error(
+      "[logistics] tryUnsubscribeOnTerminalStatus failed",
+      order.order_no,
+      err.message
+    );
+  }
+}
+
+/**
+ * 签收后完成订单 + 通知 + 取消订阅（乐观锁，幂等）
+ * @param {object} order
+ */
+async function completeOrderIfDelivered(order) {
+  if (!order || !order.id) {
+    return;
+  }
+
+  const { completed, order: latestOrder } =
+    await orderModel.completeFromLogistics(order.id);
+
+  if (completed) {
+    await notifyOrderStatusChange(order.id, OrderNotifyEvent.DELIVERED);
+    await cancelSubscription(order.order_no);
+    console.log("[logistics] order completed from callback", order.order_no);
+  } else if (latestOrder && isTerminalOrderStatus(latestOrder.status)) {
+    await cancelSubscription(order.order_no);
+  }
+}
+
+/**
+ * 快递鸟回调处理（验签后调用）
+ * @param {object} body
+ * @returns {Promise<{ success: boolean, reason?: string }>}
+ */
+async function handleCallback(body) {
+  const requestDataRaw = body.RequestData ?? body.requestData;
+  const dataSign = body.DataSign ?? body.dataSign;
+
+  if (!kdniaoService.verifyDataSign(String(requestDataRaw), String(dataSign))) {
+    return { success: false, reason: "DataSign 校验失败" };
+  }
+
+  const parsed = kdniaoService.parseCallbackRequestData(requestDataRaw);
+  const dataItem = kdniaoService.extractCallbackDataItem(parsed);
+  if (!dataItem || !dataItem.LogisticCode) {
+    return { success: false, reason: "回调数据无效" };
+  }
+
+  const repo = getLogisticsTrackRepo();
+  const track = await repo.findByLogisticCode(String(dataItem.LogisticCode));
+  if (!track) {
+    console.warn(
+      "[logistics] callback unknown logistic_code",
+      dataItem.LogisticCode
+    );
+    return { success: true };
+  }
+
+  const order = await orderModel.findByOrderNo(track.order_no);
+  if (!order) {
+    return { success: true };
+  }
+
+  const incomingTracks = Array.isArray(dataItem.Traces) ? dataItem.Traces : [];
+  const incomingFingerprint = buildTracksFingerprint(incomingTracks);
+  const existingFingerprint = buildTracksFingerprint(track.tracks_json);
+
+  if (
+    incomingFingerprint === existingFingerprint &&
+    Number(dataItem.State) === track.raw_state
+  ) {
+    return { success: true };
+  }
+
+  const tracePatch = parseKdniaoTracePayload(dataItem);
+  await repo.updateByOrderNo(track.order_no, {
+    ...tracePatch,
+    error_message: null,
+  });
+
+  if (tracePatch.state === LogisticsState.DELIVERED) {
+    await completeOrderIfDelivered(order);
+  } else if (shouldStopTracking({ state: tracePatch.state }, order.status)) {
+    await cancelSubscription(track.order_no);
+  }
+
+  return { success: true };
+}
+
+/**
+ * 兜底即时查询并更新缓存
+ * @param {object} order
+ * @param {object} track
+ * @returns {Promise<{ updated: boolean, delayed: boolean }>}
+ */
+async function refreshFromKdniao(order, track) {
+  const orderNo = order.order_no;
+  try {
+    const result = await kdniaoService.queryTraceInstant(
+      buildKdniaoParamsFromOrder(order)
+    );
+    await recordApiCall(orderNo);
+
+    if (!result || !result.Success) {
+      return { updated: false, delayed: true };
+    }
+
+    const repo = getLogisticsTrackRepo();
+    const tracePatch = parseKdniaoTracePayload(result);
+    await repo.updateByOrderNo(orderNo, {
+      ...tracePatch,
+      error_message: null,
+    });
+
+    if (tracePatch.state === LogisticsState.DELIVERED) {
+      await completeOrderIfDelivered(order);
+    } else if (shouldStopTracking({ state: tracePatch.state }, order.status)) {
+      await cancelSubscription(orderNo);
+    }
+
+    return { updated: true, delayed: false };
+  } catch (err) {
+    const repo = getLogisticsTrackRepo();
+    await repo.updateByOrderNo(orderNo, {
+      error_message: String(err.message || err).slice(0, 2000),
+    });
+    console.error("[logistics] refreshFromKdniao failed", orderNo, err.message);
+    return { updated: false, delayed: true };
+  }
+}
+
+/**
+ * 构建前端安全响应（不含 error_message）
+ * @param {object} params
+ */
+function buildClientResponse({
+  state,
+  tracks,
+  lastUpdateTime,
+  delayed = false,
+  noTracking = false,
+}) {
+  return {
+    state: noTracking ? null : state,
+    state_label: noTracking ? null : LogisticsStateLabel[state] ?? null,
+    tracks: tracks || [],
+    last_update_time: lastUpdateTime || null,
+    delayed,
+    delay_hint: delayed ? DELAY_HINT : null,
+    no_tracking: noTracking || false,
+  };
+}
+
+/**
+ * 查询订单物流（读缓存 + 可选兜底刷新）
+ * @param {object} order
+ */
+async function getLogisticsForOrder(order) {
+  if (!order) {
+    return null;
+  }
+
+  if (order.express_way !== ExpressWay.COURIER) {
+    return buildClientResponse({
+      state: null,
+      tracks: [],
+      lastUpdateTime: null,
+      noTracking: true,
+    });
+  }
+
+  const repo = getLogisticsTrackRepo();
+  let track = await repo.findByOrderNo(order.order_no);
+  let delayed = false;
+
+  const needRefresh =
+    track &&
+    !shouldStopTracking(track, order.status) &&
+    isStale(track.last_update_time);
+
+  if (needRefresh) {
+    const lockKey = logisticsRefreshLockKey(order.order_no);
+    const locked = await acquireLock(
+      lockKey,
+      logisticsConfig.refreshLockTtlSec
+    );
+    if (locked) {
+      try {
+        const refreshResult = await refreshFromKdniao(order, track);
+        delayed = refreshResult.delayed;
+        track = await repo.findByOrderNo(order.order_no);
+      } finally {
+        await releaseLock(lockKey);
+      }
+    }
+  }
+
+  if (!track) {
+    return buildClientResponse({
+      state: LogisticsState.NONE,
+      tracks: [],
+      lastUpdateTime: null,
+    });
+  }
+
+  return buildClientResponse({
+    state: track.state,
+    tracks: formatTracksForClient(track.tracks_json),
+    lastUpdateTime: track.last_update_time,
+    delayed,
+  });
+}
+
+module.exports = {
+  onOrderShipped,
+  handleCallback,
+  getLogisticsForOrder,
+  tryUnsubscribeOnTerminalStatus,
+  cancelSubscription,
+  buildTracksFingerprint,
+  DELAY_HINT,
+};

@@ -18,9 +18,9 @@ function success(res, data, msg = "success") {
  * @param {string} [options.msg]
  * @param {number} [options.httpStatus]
  */
-function fail(res, { code, msg, httpStatus = 400 }) {
+function fail(res, { code, msg, httpStatus = 400, data = null }) {
   const message = msg || ErrorMessages[code] || "请求失败";
-  res.status(httpStatus).json({ code, msg: message, data: null });
+  res.status(httpStatus).json({ code, msg: message, data });
 }
 
 module.exports = {

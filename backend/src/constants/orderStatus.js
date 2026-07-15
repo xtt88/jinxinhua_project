@@ -1,39 +1,57 @@
 /**
  * 订单状态常量与合法流转规则
- * 禁止跨级跳转（cursorrules 订单状态机）
+ * 与 DB orders.status enum 一致，前后端统一引用
+ *
+ * 发货（pending_ship → pending_receive）、确认配送/签收（→ completed）
+ * 不走通用 updateStatus，分别由专用接口处理。
  */
 
 const OrderStatus = {
-  PENDING_PAYMENT: 0,
-  PAID: 1,
-  SHIPPED: 2,
-  COMPLETED: 3,
-  CANCELLED: 4,
-  REFUNDING: 5,
-  REFUNDED: 6,
+  PENDING_PAY: "pending_pay",
+  PENDING_SHIP: "pending_ship",
+  PENDING_RECEIVE: "pending_receive",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+  REFUNDING: "refunding",
+  REFUNDED: "refunded",
 };
 
+/** 全部合法值（用于参数校验） */
+const ORDER_STATUS_VALUES = Object.values(OrderStatus);
+
 const OrderStatusLabel = {
-  [OrderStatus.PENDING_PAYMENT]: "待付款",
-  [OrderStatus.PAID]: "已付款",
-  [OrderStatus.SHIPPED]: "已发货",
+  [OrderStatus.PENDING_PAY]: "待付款",
+  [OrderStatus.PENDING_SHIP]: "待发货",
+  [OrderStatus.PENDING_RECEIVE]: "待收货",
   [OrderStatus.COMPLETED]: "已完成",
   [OrderStatus.CANCELLED]: "已取消",
   [OrderStatus.REFUNDING]: "退款中",
   [OrderStatus.REFUNDED]: "已退款",
 };
 
-/** 允许的下一状态集合 */
+/** 旧数字 status → 新字符串 enum（迁移/兼容参考，业务代码不再使用数字） */
+const LegacyOrderStatusMap = {
+  0: OrderStatus.PENDING_PAY,
+  1: OrderStatus.PENDING_SHIP,
+  2: OrderStatus.PENDING_RECEIVE,
+  3: OrderStatus.COMPLETED,
+  4: OrderStatus.CANCELLED,
+  5: OrderStatus.REFUNDING,
+  6: OrderStatus.REFUNDED,
+};
+
+/**
+ * 通用状态机允许的下一状态
+ * - pending_ship → pending_receive：仅 POST /ship
+ * - pending_receive → completed：自行配送 POST /confirm-delivery；快递发货快递鸟回调（后续）
+ */
 const ALLOWED_TRANSITIONS = {
-  [OrderStatus.PENDING_PAYMENT]: [
-    OrderStatus.PAID,
+  [OrderStatus.PENDING_PAY]: [
+    OrderStatus.PENDING_SHIP,
     OrderStatus.CANCELLED,
   ],
-  [OrderStatus.PAID]: [
-    OrderStatus.SHIPPED,
-    OrderStatus.REFUNDING,
-  ],
-  [OrderStatus.SHIPPED]: [OrderStatus.COMPLETED],
+  [OrderStatus.PENDING_SHIP]: [OrderStatus.REFUNDING],
+  [OrderStatus.PENDING_RECEIVE]: [],
   [OrderStatus.COMPLETED]: [],
   [OrderStatus.CANCELLED]: [],
   [OrderStatus.REFUNDING]: [OrderStatus.REFUNDED],
@@ -42,8 +60,8 @@ const ALLOWED_TRANSITIONS = {
 
 /**
  * 判断状态流转是否合法
- * @param {number} fromStatus
- * @param {number} toStatus
+ * @param {string} fromStatus
+ * @param {string} toStatus
  * @returns {boolean}
  */
 function canTransition(fromStatus, toStatus) {
@@ -56,7 +74,9 @@ function canTransition(fromStatus, toStatus) {
 
 module.exports = {
   OrderStatus,
+  ORDER_STATUS_VALUES,
   OrderStatusLabel,
+  LegacyOrderStatusMap,
   ALLOWED_TRANSITIONS,
   canTransition,
 };

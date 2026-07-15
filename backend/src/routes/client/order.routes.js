@@ -10,6 +10,7 @@ router.use(authMiddleware);
 
 router.get("/", orderController.getList);
 router.post("/", orderController.createOrder);
+router.get("/:id/logistics", orderController.getLogistics);
 router.get("/:id", orderController.getDetail);
 router.post("/:id/cancel", orderController.cancelOrder);
 

@@ -1,0 +1,259 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.statRow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--spacing-md);
+}
+
+.statCard {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-md);
+  border-bottom: 2px solid transparent;
+  transition: border-color 0.2s;
+}
+
+.statCardClickable {
+  cursor: pointer;
+}
+
+.statCardClickable:hover {
+  background: var(--color-surface-container-low);
+}
+
+.statCardActive {
+  border-bottom-color: var(--color-primary-container);
+}
+
+.statLabel {
+  margin: 0 0 var(--spacing-xs);
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  letter-spacing: var(--font-label-md-letter-spacing);
+  color: var(--color-on-surface-variant);
+}
+
+.statValue {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-headline-md-size);
+  font-weight: var(--font-headline-md-weight);
+  line-height: var(--font-headline-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.filterPanel {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-md);
+}
+
+.filterForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-md);
+}
+
+.filterItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 180px;
+}
+
+.filterLabel {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.filterActions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-left: auto;
+  min-width: calc(var(--spacing-md) * 10);
+}
+
+.filterButton {
+  flex: 1;
+}
+
+.tablePanel {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--rounded-default);
+  padding: var(--spacing-md);
+}
+
+.tableWrapper :global(.ant-table-thead > tr > th) {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container-lowest);
+}
+
+.tableWrapper :global(.ant-table-tbody > tr > td) {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.tableWrapper :global(.ant-table-tbody > tr:hover > td) {
+  background: var(--color-surface-container-low);
+}
+
+.orderLink {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  font-weight: var(--font-body-md-weight);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-primary-container);
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.orderLink:hover {
+  color: var(--color-primary);
+}
+
+.orderNoCell {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.buyerCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.buyerLine {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.buyerAddress {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-sm-size);
+  line-height: var(--font-body-sm-line-height);
+  color: var(--color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--spacing-sm);
+  border-radius: var(--rounded-sm);
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  line-height: var(--font-label-md-line-height);
+}
+
+.tonePending {
+  background: color-mix(in srgb, var(--color-tertiary-container) 16%, var(--color-surface-container-lowest));
+  color: var(--color-tertiary-container);
+}
+
+.tonePaid {
+  background: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface-container-lowest));
+  color: var(--color-secondary);
+}
+
+.toneNeutral {
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+}
+
+.toneShipped {
+  background: color-mix(in srgb, var(--color-primary-container) 14%, var(--color-surface-container-lowest));
+  color: var(--color-primary-container);
+}
+
+.toneSuccess {
+  background: color-mix(in srgb, var(--color-secondary) 14%, var(--color-surface-container-lowest));
+  color: var(--color-secondary);
+}
+
+.toneWarning {
+  background: color-mix(in srgb, var(--color-tertiary-container) 16%, var(--color-surface-container-lowest));
+  color: var(--color-tertiary-container);
+}
+
+.toneDanger {
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface-container-lowest));
+  color: var(--color-error);
+}
+
+.productName {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.actionLink {
+  padding: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  color: var(--color-primary-container);
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--spacing-md);
+}
+
+.detailItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.detailLabel {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-md-size);
+  font-weight: var(--font-label-md-weight);
+  color: var(--color-on-surface-variant);
+}
+
+.detailValue {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  color: var(--color-on-surface);
+}
+
+@media (max-width: 960px) {
+  .statRow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

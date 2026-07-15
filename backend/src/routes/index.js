@@ -1,10 +1,12 @@
 const { Router } = require("express");
 const healthRoutes = require("./health.routes");
+const logisticsRoutes = require("./logistics.routes");
 const clientAuthRoutes = require("./client/auth.routes");
 const clientProductRoutes = require("./client/product.routes");
 const clientCartRoutes = require("./client/cart.routes");
 const clientOrderRoutes = require("./client/order.routes");
 const clientAddressRoutes = require("./client/address.routes");
+const shippersRoutes = require("./shippers.routes");
 const uploadRoutes = require("./upload.routes");
 const adminRoutes = require("./admin");
 
@@ -30,6 +32,7 @@ function createClientRouter() {
   router.use("/cart", clientCartRoutes);
   router.use("/orders", clientOrderRoutes);
   router.use("/user/addresses", clientAddressRoutes);
+  router.use("/shippers", shippersRoutes);
   router.use("/upload", uploadRoutes);
   return router;
 }
@@ -45,6 +48,9 @@ const clientRouter = createClientRouter();
 const adminRouter = createAdminRouter();
 
 const router = Router();
+
+/** 快递鸟回调等跨 C/B 域名的公开接口，需在 Host 分流之前挂载 */
+router.use("/logistics", logisticsRoutes);
 
 router.use((req, res, next) => {
   if (isAdminHost(req)) {

@@ -16,11 +16,9 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:3000',
+        target: 'https://admin.jinxinhua.cn',
         changeOrigin: true,
-        headers: {
-          Host: 'admin.jinxinhua.cn',
-        },
+        secure: true,
       },
     },
   },
