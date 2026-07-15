@@ -2,8 +2,8 @@
 
 > 扫描范围：`backend/src` 全部路由与 Controller  
 > 全局前缀：`/api`（见 `app.js`）  
-> 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）  
-> 文档更新日期：2026-06-28（categories / products / skus 字段与业务规则）
+> 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）；物流回调在 Host 分流之前挂载，两端均可达  
+> 文档更新日期：2026-07-15（物流轨迹查询 / 快递鸟回调）
 
 | 端 | 域名 / 标识 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@
 - 无注释/废弃路由
 - 健康检查接口（`/health`、`/health/db`）归入文末「运维接口」，不计入业务接口统计
 
-**统计：** C 端业务接口 **15** 个，B 端业务接口 **23** 个，合计 **38** 个（不含运维 2 个）
+**统计：** C 端业务接口 **17** 个，B 端业务接口 **26** 个，跨端公开 **1** 个，合计 **44** 个（不含运维 2 个）
 
 ---
 
@@ -53,6 +53,8 @@
   "message": "ok"
 }
 ```
+
+**例外 — 微信支付回调 / 快递鸟回调**：分别返回微信、快递鸟约定体，见各接口说明（非 `code/msg/data`）。
 
 ### 1.2 鉴权
 
@@ -106,7 +108,7 @@
 |---|---|---|
 | 快递发货 / 自行配送排期 | `POST /api/orders/:id/ship` | `pending_ship` → `pending_receive` |
 | 自行配送确认完成 | `POST /api/orders/:id/confirm-delivery` | `pending_receive` → `completed` |
-| 快递签收完成 | 快递鸟回调（待接入） | `pending_receive` → `completed` |
+| 快递签收完成 | 快递鸟在途监控回调 / 即时查询兜底刷新（签收态） | `pending_receive` → `completed` |
 
 #### 配送方式（`orders.express_way` / `products.express_way`）
 
@@ -116,6 +118,26 @@
 | 1 | 自行配送 |
 
 > 历史商品 `products.express_way` 为 `NULL` 时，创建订单校验按 **0（快递发货）** 处理。数据修复 SQL：`backend/scripts/fix_products_express_way_null.sql`
+
+#### 物流简化状态（`order_logistics_tracks.state`）
+
+与 `backend/src/constants/logisticsState.js` 一致。业务判断用简化 `state`；快递鸟原始 `State` 存 `raw_state`，不作为业务依据。
+
+| 值 | `state_label` | 含义 | 快递鸟原始 State 映射 |
+|---|---|---|---|
+| 0 | 无轨迹 | 尚无有效轨迹 | 0 |
+| 1 | 已揽收 | 已揽收 | 1 |
+| 2 | 运输中 | 运输中 | 2；未识别的原始值默认归入此项 |
+| 3 | 已签收 | 已签收 | 3 |
+| 4 | 问题件 | 问题件 / 疑难 | 4 / 5 / 6 |
+
+**快递发货履约链路概要：**
+
+1. B 端 `POST /ship`（`express_way=0`）成功后：镜像写入 `order_logistics_tracks`，并订阅快递鸟在途监控（失败不回滚发货）
+2. 快递鸟推送 `POST /api/logistics/kdn-callback`：验签后更新轨迹；若简化态为已签收，则将订单 `pending_receive` → `completed`
+3. C/B 端 `GET /api/orders/:id/logistics`：读库内轨迹缓存；缓存过期时可能触发快递鸟即时查询兜底刷新（同样可在签收时完成订单）
+
+> 轨迹条目在库内保留快递鸟字段名（`AcceptTime` / `AcceptStation`）；接口出参映射为 `time` / `station`，字段名为 `tracks`（不是原始 `Traces`）。
 
 #### 订单相关错误码（44xxx 节选）
 
@@ -144,7 +166,7 @@
 
 ---
 
-## 二、C 端业务接口（16）
+## 二、C 端业务接口（17）
 
 ### 2.1 认证模块
 
@@ -497,6 +519,51 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 
 **归属：** `controllers/client/order.controller.js` → `cancelOrder`
 
+> 取消成功后会尝试取消该订单的快递鸟在途订阅（若有）。
+
+---
+
+#### GET `/api/orders/:id/logistics`
+
+查询订单物流轨迹（需 JWT，仅本人）。读 `order_logistics_tracks` 缓存；若轨迹未终态且 `last_update_time` 超过配置阈值（默认 60 分钟），会加锁兜底调用快递鸟即时查询并回写。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 订单 ID |
+
+**出参 `data`：**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `state` | number \| null | 简化物流状态，见 §1.3；自行配送时为 `null` |
+| `state_label` | string \| null | 状态中文标签；自行配送时为 `null` |
+| `tracks` | `{ time: string, station: string }[]` | 轨迹列表（由快递鸟 `Traces` 映射；`time`←`AcceptTime`，`station`←`AcceptStation`） |
+| `last_update_time` | string \| null | 最近一次成功写入/刷新时间 |
+| `delayed` | boolean | 本次兜底刷新失败或快递鸟返回不成功时为 `true` |
+| `delay_hint` | string \| null | `delayed=true` 时为「物流信息可能稍有延迟」，否则 `null` |
+| `no_tracking` | boolean | `express_way≠0`（自行配送等）时为 `true`，表示无可查物流 |
+
+**自行配送示例：**
+
+```json
+{
+  "state": null,
+  "state_label": null,
+  "tracks": [],
+  "last_update_time": null,
+  "delayed": false,
+  "delay_hint": null,
+  "no_tracking": true
+}
+```
+
+**错误码：** `44001`（无效 id）、`404` + 订单不存在（非本人或无此单）
+
+> 不返回 `error_message` 等内部排查字段。
+
+**归属：** `controllers/client/order.controller.js` → `getLogistics`  
+**服务：** `services/logistics.service.js` → `getLogisticsForOrder`
+
 ---
 
 #### GET `/api/shippers`
@@ -536,7 +603,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 
 ---
 
-## 三、B 端业务接口（23）
+## 三、B 端业务接口（26）
 
 > 除登录外，均需 **JWT + Admin 员工角色**  
 > 路由注册：`routes/admin/index.js`
@@ -991,6 +1058,8 @@ B 端发货 / 排期配送（需 JWT + Admin）。仅 `status=pending_ship` 可�
 
 **出参 `data`：** 更新后的 Order（完整字段）
 
+**副作用（快递发货 `express_way=0`）：** 发货成功后调用 `logisticsService.onOrderShipped`——向 `order_logistics_tracks` 镜像写入单号/公司编码，并订阅快递鸟在途监控（订阅失败仅打日志，**不回滚**发货）。
+
 **归属：** `controllers/admin/order.controller.js` → `shipOrder`
 
 ---
@@ -1011,7 +1080,24 @@ B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已�
 
 **归属：** `controllers/admin/order.controller.js` → `confirmDelivery`
 
-> 快递发货订单的「签收 → completed」由快递鸟回调接入（待实现），本次不提供手动完成接口。
+> 快递发货订单的「签收 → completed」由快递鸟回调或查询兜底刷新驱动（见 §1.3、§四），**不提供**手动完成接口。确认配送成功后会尝试取消在途订阅（若有）。
+
+---
+
+#### GET `/api/orders/:id/logistics`
+
+查询订单物流轨迹（需 JWT + Admin，不限下单用户）。业务逻辑与 C 端同名接口一致（`getLogisticsForOrder`）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 订单 ID |
+
+**出参 `data`：** 同 C 端 `GET /api/orders/:id/logistics`
+
+**错误码：** `44001`（无效 id）、`404` + 订单不存在
+
+**归属：** `controllers/admin/order.controller.js` → `getLogistics`  
+**服务：** `services/logistics.service.js` → `getLogisticsForOrder`
 
 ---
 
@@ -1062,7 +1148,71 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ---
 
-## 四、运维接口（非业务，已排除统计）
+## 四、跨端公开接口（1）
+
+> 挂载于 Host 分流之前（`routes/index.js`），C/B 域名均可访问；计入上文「跨端公开」，不计入 C/B 分项统计。
+
+### 4.1 物流回调模块
+
+#### POST `/api/logistics/kdn-callback`
+
+快递鸟在途监控推送回调（公开，无 JWT）。用 `AppKey` 校验 `DataSign`；成功则更新 `order_logistics_tracks`；若轨迹变为已签收（简化 `state=3`），则将对应订单在 `pending_receive` 时乐观更新为 `completed` 并触发完成通知、取消订阅。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Body | `RequestData` | string \| object | 是 | 快递鸟推送的业务数据（亦可小写 `requestData`）；多为 URL 编码 JSON |
+| Body | `DataSign` | string | 是 | 签名：`Base64(MD5(RequestData + AppKey))`（亦可小写 `dataSign`） |
+
+**`RequestData` 解析后结构（节选）：**
+
+```json
+{
+  "Data": [
+    {
+      "LogisticCode": "SF001",
+      "State": "3",
+      "Traces": [
+        { "AcceptTime": "2026-07-15 12:00:00", "AcceptStation": "【杭州市】已签收" }
+      ]
+    }
+  ]
+}
+```
+
+**出参（非统一 `code/msg/data` 格式，按快递鸟约定）：**
+
+成功：
+
+```json
+{
+  "EBusinessID": "<配置的商户ID>",
+  "UpdateTime": "2026-07-15T12:00:00.000Z",
+  "Success": true,
+  "Reason": ""
+}
+```
+
+验签失败或数据无效（HTTP 400）：
+
+```json
+{
+  "EBusinessID": "<配置的商户ID>",
+  "UpdateTime": "2026-07-15T12:00:00.000Z",
+  "Success": false,
+  "Reason": "DataSign 校验失败"
+}
+```
+
+> 未知运单号、订单已不存在等：仍返回 `Success: true`（避免快递鸟反复重推），仅服务端打日志。  
+> 相关配置：`KDNIAO_EBUSINESS_ID` / `KDNIAO_APP_KEY` / `KDNIAO_CALLBACK_URL` 等，见 `config/kdniao.js`。
+
+**归属：** `controllers/logistics.controller.js` → `kdnCallback`  
+**服务：** `services/logistics.service.js` → `handleCallback`  
+**路由：** `routes/logistics.routes.js`
+
+---
+
+## 五、运维接口（非业务，已排除统计）
 
 | 方法 | 路由 | 功能 | Controller |
 |---|---|---|---|
@@ -1076,9 +1226,9 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ---
 
-## 五、接口索引速查
+## 六、接口索引速查
 
-### C 端（15）
+### C 端（17）
 
 | 方法 | 路由 | 鉴权 | Controller 方法 |
 |---|---|---|---|
@@ -1094,12 +1244,13 @@ Query 参数同 B 端 `GET /api/orders`。
 | POST | `/api/orders/pay-notify` | 无 | `client/order.controller` → `payNotify` |
 | GET | `/api/orders` | JWT | `client/order.controller` → `getList` |
 | POST | `/api/orders` | JWT | `client/order.controller` → `createOrder` |
+| GET | `/api/orders/:id/logistics` | JWT | `client/order.controller` → `getLogistics` |
 | GET | `/api/orders/:id` | JWT | `client/order.controller` → `getDetail` |
 | POST | `/api/orders/:id/cancel` | JWT | `client/order.controller` → `cancelOrder` |
 | GET | `/api/shippers` | 无 | `shippers.controller` → `getList` |
 | POST | `/api/upload/image` | JWT | `upload.controller` → `uploadImage` |
 
-### B 端（25）
+### B 端（26）
 
 | 方法 | 路由 | 鉴权 | Controller 方法 |
 |---|---|---|---|
@@ -1124,18 +1275,26 @@ Query 参数同 B 端 `GET /api/orders`。
 | GET | `/api/orders/:id` | JWT+Admin | `admin/order.controller` → `getDetail` |
 | POST | `/api/orders/:id/ship` | JWT+Admin | `admin/order.controller` → `shipOrder` |
 | POST | `/api/orders/:id/confirm-delivery` | JWT+Admin | `admin/order.controller` → `confirmDelivery` |
+| GET | `/api/orders/:id/logistics` | JWT+Admin | `admin/order.controller` → `getLogistics` |
 | GET | `/api/shippers` | JWT+Admin | `shippers.controller` → `getList` |
 | GET | `/api/export/products` | JWT+Admin | `admin/export.controller` → `exportProducts` |
 | GET | `/api/export/orders` | JWT+Admin | `admin/export.controller` → `exportOrders` |
 | POST | `/api/upload/image` | JWT+Admin | `upload.controller` → `uploadImage` |
 
+### 跨端公开（1）
+
+| 方法 | 路由 | 鉴权 | Controller 方法 |
+|---|---|---|---|
+| POST | `/api/logistics/kdn-callback` | 无（DataSign 验签） | `logistics.controller` → `kdnCallback` |
+
 ---
 
-## 六、路由文件对照
+## 七、路由文件对照
 
 | 路由文件 | 挂载路径 | 适用端 |
 |---|---|---|
 | `routes/health.routes.js` | `/api` | C 端 / B 端 |
+| `routes/logistics.routes.js` | `/api/logistics` | 跨端公开（Host 分流前） |
 | `routes/client/auth.routes.js` | `/api/auth` | C 端 |
 | `routes/client/product.routes.js` | `/api/products` | C 端 |
 | `routes/client/cart.routes.js` | `/api/cart` | C 端 |
@@ -1151,11 +1310,11 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ---
 
-## 七、数据模型（categories / products / skus / orders）
+## 八、数据模型（categories / products / skus / orders / logistics）
 
 > 与当前 MySQL 表结构及 Model 层字段对齐，供联调与 Postman 测试参考。
 
-### 7.1 `categories`
+### 8.1 `categories`
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
@@ -1165,7 +1324,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | `level` | tinyint | 否 | 1=一级，2=二级 |
 | `attribute_schema` | json | 是 | 规格模板 `{ "keys": string[] }`；**仅二级分类使用** |
 
-### 7.2 `products`
+### 8.2 `products`
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
@@ -1183,7 +1342,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | `created_at` | datetime | 否 | 创建时间 |
 | `updated_at` | datetime | 否 | 更新时间 |
 
-### 7.3 `skus`
+### 8.3 `skus`
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
@@ -1200,7 +1359,7 @@ Query 参数同 B 端 `GET /api/orders`。
 
 **索引：** `(product_id, attributes_hash)` 唯一，保证同商品下规格组合不重复。
 
-### 7.4 `orders`
+### 8.4 `orders`
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
@@ -1224,7 +1383,28 @@ Query 参数同 B 端 `GET /api/orders`。
 | `created_at` | datetime | 否 | 创建时间 |
 | `updated_at` | datetime | 否 | 更新时间 |
 
-### 7.5 业务流程速览
+### 8.5 `order_logistics_tracks`
+
+> 建表脚本：`backend/scripts/create_order_logistics_tracks.sql`。`logistic_code` / `shipper_code` 为发货时自 `orders` 镜像，权威来源仍是 `orders`。
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int | 否 | 主键，自增 |
+| `order_no` | varchar(32) | 否 | 关联 `orders.order_no`（唯一） |
+| `logistic_code` | varchar(50) | 否 | 快递单号镜像 |
+| `shipper_code` | varchar(20) | 是 | 快递公司编码镜像 |
+| `state` | tinyint | 否 | 简化物流状态，见 §1.3，默认 0 |
+| `raw_state` | int | 是 | 快递鸟原始 State |
+| `last_update_time` | datetime | 是 | 最近一次成功获取数据时间 |
+| `tracks_json` | json | 是 | 完整轨迹 `[{ "AcceptTime", "AcceptStation" }]` |
+| `api_request_count` | int | 否 | 即时查询累计次数（计费监控） |
+| `is_subscribed` | tinyint | 否 | 是否开启在途监控订阅 |
+| `subscribe_time` | datetime | 是 | 订阅成功时间 |
+| `error_message` | text | 是 | 最近一次 API 报错（**禁止透传前端**） |
+| `created_at` | datetime | 否 | 创建时间 |
+| `updated_at` | datetime | 否 | 更新时间 |
+
+### 8.6 业务流程速览
 
 ```
 二级分类.attribute_schema.keys
@@ -1234,6 +1414,17 @@ products.attribute_keys
 skus.attributes  →  skus.attributes_hash（去重）
         ↓ 创建成功后并集回写
 products.attribute_keys（含扩展规格维度）
+```
+
+**快递履约：**
+
+```
+POST /ship (express_way=0)
+        ↓ 写 orders 发货字段 + pending_receive
+onOrderShipped → order_logistics_tracks + 快递鸟订阅(8008)
+        ↓ 推送 / 查询兜底
+tracks 更新；签收(state=3) → orders.completed
+GET /orders/:id/logistics → tracks[{ time, station }]
 ```
 
 **Postman 本地测试提醒：** B 端请求须加 Header `X-Admin-Host: 1`。
