@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { ConfigProvider } from 'antd'
+import { App as AntdApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import useAuthStore from './store/authStore'
 import { devBypassLogin } from './config/devBypass'
@@ -29,42 +29,44 @@ function LoginGate() {
 export default function App() {
   return (
     <ConfigProvider locale={zhCN} theme={antdTheme}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginGate />} />
-          <Route
-            path="/"
-            element={
-              <AuthGuard>
-                <AdminLayout />
-              </AuthGuard>
-            }
-          >
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="products" element={<Products />} />
-            <Route path="products/categories" element={<ProductCategories />} />
-            <Route path="products/add" element={<AddProduct />} />
-            <Route path="products/edit/:id" element={<AddProduct />} />
-            <Route path="orders" element={<Navigate to="/ordermanagement" replace />} />
-            <Route path="orders/deliver" element={<Navigate to="/ordermanagement" replace />} />
-            <Route path="ordermanagement" element={<OrderManagement />} />
+      <AntdApp>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginGate />} />
             <Route
-              path="orders/refunds"
+              path="/"
               element={
-                <OrderManagement
-                  initialStatusFilter={5}
-                  initialActiveCard={5}
-                />
+                <AuthGuard>
+                  <AdminLayout />
+                </AuthGuard>
               }
-            />
-            <Route path="orders/:id" element={<OrderDetail />} />
-            <Route path="customers" element={<Customers />} />
-            <Route path="settings" element={<Settings />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </BrowserRouter>
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="dashboard" element={<Dashboard />} />
+              <Route path="products" element={<Products />} />
+              <Route path="products/categories" element={<ProductCategories />} />
+              <Route path="products/add" element={<AddProduct />} />
+              <Route path="products/edit/:id" element={<AddProduct />} />
+              <Route path="orders" element={<Navigate to="/ordermanagement" replace />} />
+              <Route path="orders/deliver" element={<Navigate to="/ordermanagement" replace />} />
+              <Route path="ordermanagement" element={<OrderManagement />} />
+              <Route
+                path="orders/refunds"
+                element={
+                  <OrderManagement
+                    initialStatusFilter={5}
+                    initialActiveCard={5}
+                  />
+                }
+              />
+              <Route path="orders/:id" element={<OrderDetail />} />
+              <Route path="customers" element={<Customers />} />
+              <Route path="settings" element={<Settings />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AntdApp>
     </ConfigProvider>
   )
 }
