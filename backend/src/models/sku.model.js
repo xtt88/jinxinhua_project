@@ -210,43 +210,55 @@ async function countByProductId(productId) {
   return Number(rows[0].cnt);
 }
 
+async function findByProductIdAndHash(productId, attributesHash, conn) {
+  const db = conn || getPool();
+  const [rows] = await db.query(
+    `SELECT id FROM skus WHERE product_id = ? AND attributes_hash = ? LIMIT 1`,
+    [productId, attributesHash]
+  );
+  return rows[0] || null;
+}
+
+async function insertWithConn(data, conn) {
+  const attributesJson = JSON.stringify(data.attributes || {});
+  const imagesJson = JSON.stringify(data.images || []);
+  const [result] = await conn.query(
+    `INSERT INTO skus
+       (product_id, attributes, attributes_hash, price, stock, sku_code, images, is_default, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      data.product_id,
+      attributesJson,
+      data.attributes_hash,
+      data.price,
+      data.stock,
+      data.sku_code ?? null,
+      imagesJson,
+      data.is_default ?? 0,
+      data.status ?? 1,
+    ]
+  );
+
+  await syncMinPrice(data.product_id, conn);
+
+  const productModel = require("./product.model");
+  await productModel.mergeAttributeKeys(
+    data.product_id,
+    Object.keys(data.attributes || {}),
+    conn
+  );
+
+  return result.insertId;
+}
+
 async function create(data) {
   const pool = getPool();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-
-    const attributesJson = JSON.stringify(data.attributes || {});
-    const imagesJson = JSON.stringify(data.images || []);
-    const [result] = await conn.query(
-      `INSERT INTO skus
-         (product_id, attributes, attributes_hash, price, stock, sku_code, images, is_default, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        data.product_id,
-        attributesJson,
-        data.attributes_hash,
-        data.price,
-        data.stock,
-        data.sku_code ?? null,
-        imagesJson,
-        data.is_default ?? 0,
-        data.status ?? 1,
-      ]
-    );
-
-    await syncMinPrice(data.product_id, conn);
-
-    const productModel = require("./product.model");
-    await productModel.mergeAttributeKeys(
-      data.product_id,
-      Object.keys(data.attributes || {}),
-      conn
-    );
-
+    const insertId = await insertWithConn(data, conn);
     await conn.commit();
-
-    return findById(result.insertId);
+    return findById(insertId);
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -391,8 +403,10 @@ module.exports = {
   findByProductId,
   findActiveByProductId,
   findById,
+  findByProductIdAndHash,
   countByProductId,
   create,
+  insertWithConn,
   batchCreate,
   updateById,
   deleteById,

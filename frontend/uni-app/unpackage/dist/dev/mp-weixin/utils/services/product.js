@@ -1,7 +1,29 @@
 "use strict";
-require("../../common/vendor.js");
-const config_index = require("../../config/index.js");
-const utils_mock_product = require("../mock/product.js");
+const utils_request = require("../request.js");
+require("../mock/product.js");
+function parseBody(res) {
+  const raw = res.data;
+  if (raw == null)
+    return null;
+  if (typeof raw === "object")
+    return raw;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function unwrap(res) {
+  const body = parseBody(res);
+  if (!body || body.code !== 0) {
+    const msg = body && body.msg ? body.msg : "请求失败";
+    throw new Error(msg);
+  }
+  return body.data;
+}
 function parseJsonArray(value) {
   if (value == null)
     return [];
@@ -74,13 +96,64 @@ async function loadCategoryTreeCached() {
   if (cachedCategoryTree) {
     return cachedCategoryTree;
   }
-  {
-    const data = await utils_mock_product.mockFetchCategoryTree(config_index.MOCK_REQUEST_DELAY_MS);
-    cachedCategoryTree = (Array.isArray(data) ? data : []).map(
-      (node) => normalizeCategoryNode(node)
-    );
-    return cachedCategoryTree;
+  const data = await utils_request.request({
+    url: "/api/products/categories/tree",
+    method: "GET",
+    skipAuth: true
+  }).then(unwrap);
+  cachedCategoryTree = (Array.isArray(data) ? data : []).map(
+    (node) => normalizeCategoryNode(node)
+  );
+  return cachedCategoryTree;
+}
+function findLevel1Node(tree, categoryId) {
+  return tree.find((node) => Number(node.id) === Number(categoryId)) || null;
+}
+function paginateList(list, page, pageSize) {
+  const start = (page - 1) * pageSize;
+  return {
+    list: list.slice(start, start + pageSize),
+    total: list.length,
+    page,
+    pageSize
+  };
+}
+async function fetchProductListByLevel1(level1Id, params) {
+  const tree = await loadCategoryTreeCached();
+  const level1Node = findLevel1Node(tree, level1Id);
+  const childIds = ((level1Node == null ? void 0 : level1Node.children) || []).map((child) => Number(child.id)).filter(Boolean);
+  if (childIds.length === 0) {
+    return paginateList([], Number(params.page) || 1, Number(params.pageSize) || 20);
   }
+  const responses = await Promise.all(
+    childIds.map(
+      (category_id) => utils_request.request({
+        url: "/api/products",
+        method: "GET",
+        data: {
+          ...params,
+          category_id,
+          page: 1,
+          pageSize: 100
+        },
+        skipAuth: true
+      }).then(unwrap)
+    )
+  );
+  const mergedMap = /* @__PURE__ */ new Map();
+  responses.forEach((data) => {
+    (Array.isArray(data == null ? void 0 : data.list) ? data.list : []).forEach((item) => {
+      mergedMap.set(item.id, normalizeProductListItem(item));
+    });
+  });
+  const merged = Array.from(mergedMap.values());
+  const page = Math.max(1, Number(params.page) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 20));
+  const paginated = paginateList(merged, page, pageSize);
+  return {
+    ...paginated,
+    list: paginated.list
+  };
 }
 async function fetchCategoryTree() {
   const tree = await loadCategoryTreeCached();
@@ -95,31 +168,43 @@ async function fetchProductList(params = {}) {
     pageSize,
     status: params.status ?? 1
   };
-  {
-    const data = await utils_mock_product.mockFetchProductList(
-      requestParams,
-      config_index.MOCK_REQUEST_DELAY_MS
-    );
-    return {
-      list: (Array.isArray(data == null ? void 0 : data.list) ? data.list : []).map((item) => normalizeProductListItem(item)).filter(Boolean),
-      total: Number(data == null ? void 0 : data.total) || 0,
-      page: Number(data == null ? void 0 : data.page) || page,
-      pageSize: Number(data == null ? void 0 : data.pageSize) || pageSize
-    };
+  if (params.category_id != null && params.category_id !== "") {
+    const categoryId = Number(params.category_id);
+    const tree = await loadCategoryTreeCached();
+    const level1Node = findLevel1Node(tree, categoryId);
+    if (level1Node) {
+      return fetchProductListByLevel1(categoryId, requestParams);
+    }
   }
+  const data = await utils_request.request({
+    url: "/api/products",
+    method: "GET",
+    data: requestParams,
+    skipAuth: true
+  }).then(unwrap);
+  const list = (Array.isArray(data == null ? void 0 : data.list) ? data.list : []).map((item) => normalizeProductListItem(item)).filter(Boolean);
+  return {
+    list,
+    total: Number(data == null ? void 0 : data.total) || 0,
+    page: Number(data == null ? void 0 : data.page) || page,
+    pageSize: Number(data == null ? void 0 : data.pageSize) || pageSize
+  };
 }
 async function fetchProductDetail(id) {
   const productId = Number(id);
   if (!productId) {
     return Promise.reject(new Error("无效的商品 ID"));
   }
-  {
-    const data = await utils_mock_product.mockFetchProductDetail(
-      productId,
-      config_index.MOCK_REQUEST_DELAY_MS
-    );
-    return normalizeProductDetail(data);
+  const data = await utils_request.request({
+    url: `/api/products/${productId}`,
+    method: "GET",
+    skipAuth: true
+  }).then(unwrap);
+  const detail = normalizeProductDetail(data);
+  if (!detail) {
+    return Promise.reject(new Error("商品不存在"));
   }
+  return detail;
 }
 exports.fetchCategoryTree = fetchCategoryTree;
 exports.fetchProductDetail = fetchProductDetail;

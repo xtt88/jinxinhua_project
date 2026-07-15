@@ -1,5 +1,6 @@
 const { Router } = require("express");
 const productController = require("../../controllers/admin/product.controller");
+const { runExcelUpload } = require("../../middleware/excel-upload.middleware");
 
 const router = Router();
 
@@ -10,6 +11,9 @@ router.delete("/categories/:id", productController.deleteCategory);
 
 router.get("/", productController.getList);
 router.post("/", productController.createProduct);
+router.get("/batch-import/template", productController.downloadImportTemplate);
+router.post("/batch-import", runExcelUpload, productController.batchImport);
+router.post("/batch-delete", productController.batchDeleteProducts);
 
 router.get("/:productId/skus", productController.listSkusByProduct);
 router.post("/:productId/skus", productController.batchCreateSkus);

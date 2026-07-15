@@ -4,6 +4,7 @@ const clientAuthRoutes = require("./client/auth.routes");
 const clientProductRoutes = require("./client/product.routes");
 const clientCartRoutes = require("./client/cart.routes");
 const clientOrderRoutes = require("./client/order.routes");
+const clientAddressRoutes = require("./client/address.routes");
 const uploadRoutes = require("./upload.routes");
 const adminRoutes = require("./admin");
 
@@ -28,6 +29,7 @@ function createClientRouter() {
   router.use("/products", clientProductRoutes);
   router.use("/cart", clientCartRoutes);
   router.use("/orders", clientOrderRoutes);
+  router.use("/user/addresses", clientAddressRoutes);
   router.use("/upload", uploadRoutes);
   return router;
 }

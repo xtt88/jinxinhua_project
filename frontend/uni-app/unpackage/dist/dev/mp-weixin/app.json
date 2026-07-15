@@ -7,7 +7,11 @@
     "pages/order/index",
     "pages/order/search/index",
     "pages/product/detail/index",
-    "pages/user/index"
+    "pages/user/index",
+    "pages/user/addresses",
+    "pages/user/account-bind",
+    "pages/user/privacy",
+    "pages/user/profile"
   ],
   "window": {
     "pageOrientation": "portrait",

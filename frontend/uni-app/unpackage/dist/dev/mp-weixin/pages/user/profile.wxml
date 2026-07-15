@@ -1,0 +1,1 @@
+<view style="{{'--status-bar-height:' + b + ';' + (virtualHostStyle || '')}}" id="{{a}}" change:eS="{{uV.sS}}" eS="{{$eS[a]}}" change:eA="{{uV.sA}}" eA="{{$eA[a]}}" class="{{['placeholder-page', 'data-v-036958a5', c]}}" hidden="{{virtualHostHidden || false}}"><text class="placeholder-page__text data-v-036958a5">个人信息编辑功能开发中</text></view><wxs src="/common/uniView.wxs" module="uV"/>

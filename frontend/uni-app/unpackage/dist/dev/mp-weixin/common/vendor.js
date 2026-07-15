@@ -18520,7 +18520,33 @@ const pages = [
   new UTSJSONObject({
     path: "pages/user/index",
     style: new UTSJSONObject({
+      navigationStyle: "custom",
       navigationBarTitleText: "我的"
+    })
+  }),
+  new UTSJSONObject({
+    path: "pages/user/addresses",
+    style: new UTSJSONObject({
+      navigationStyle: "custom",
+      navigationBarTitleText: "收货地址"
+    })
+  }),
+  new UTSJSONObject({
+    path: "pages/user/account-bind",
+    style: new UTSJSONObject({
+      navigationBarTitleText: "账号绑定管理"
+    })
+  }),
+  new UTSJSONObject({
+    path: "pages/user/privacy",
+    style: new UTSJSONObject({
+      navigationBarTitleText: "隐私设置"
+    })
+  }),
+  new UTSJSONObject({
+    path: "pages/user/profile",
+    style: new UTSJSONObject({
+      navigationBarTitleText: "个人信息"
     })
   })
 ];
@@ -22584,6 +22610,20 @@ This will fail in production.`);
   useStore.$id = id;
   return useStore;
 }
+function storeToRefs(store) {
+  {
+    store = toRaw(store);
+    const refs = {};
+    for (const key in store) {
+      const value = store[key];
+      if (isRef(value) || isReactive(value)) {
+        refs[key] = // ---
+        toRef(store, key);
+      }
+    }
+    return refs;
+  }
+}
 exports.UTS = UTS$1;
 exports.UTSJSONObject = UTSJSONObject;
 exports.UniError = UniError$1;
@@ -22614,5 +22654,7 @@ exports.reactive = reactive;
 exports.ref = ref;
 exports.s = s$1;
 exports.sei = sei;
+exports.storeToRefs = storeToRefs;
 exports.t = t$1;
 exports.unref = unref;
+exports.watch = watch;

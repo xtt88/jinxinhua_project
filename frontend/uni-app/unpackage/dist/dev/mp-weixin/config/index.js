@@ -1,5 +1,5 @@
 "use strict";
-const API_BASE_URL = "https://api.jinxinhua.cn";
-const MOCK_REQUEST_DELAY_MS = 600;
+const API_BASE_URL = "http://127.0.0.1:3000";
+const DEV_AUTH_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6MSwib3BlbmlkIjoib3BlbmlkXzEyMzQ1NiIsInJvbGUiOiJ1c2VyIiwiaWF0IjoxNzg0MDAxMTAyLCJleHAiOjE3ODQ2MDU5MDJ9._bUuYlEMo_oKLZWsA0jWvyHBW7OHd0ZamVwLXevftbU";
 exports.API_BASE_URL = API_BASE_URL;
-exports.MOCK_REQUEST_DELAY_MS = MOCK_REQUEST_DELAY_MS;
+exports.DEV_AUTH_TOKEN = DEV_AUTH_TOKEN;

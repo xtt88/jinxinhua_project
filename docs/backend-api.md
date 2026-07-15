@@ -3,7 +3,7 @@
 > 扫描范围：`backend/src` 全部路由与 Controller  
 > 全局前缀：`/api`（见 `app.js`）  
 > 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）  
-> 文档更新日期：2026-06-28（categories / products / skus 字段与业务规则）
+> 文档更新日期：2026-07-15（新增更新地址 `PUT /api/user/addresses/:id`）
 
 | 端 | 域名 / 标识 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@
 - 无注释/废弃路由
 - 健康检查接口（`/health`、`/health/db`）归入文末「运维接口」，不计入业务接口统计
 
-**统计：** C 端业务接口 **15** 个，B 端业务接口 **23** 个，合计 **38** 个（不含运维 2 个）
+**统计：** C 端业务接口 **19** 个，B 端业务接口 **23** 个，合计 **42** 个（不含运维 2 个）
 
 ---
 
@@ -89,7 +89,7 @@
 
 ---
 
-## 二、C 端业务接口（15）
+## 二、C 端业务接口（19）
 
 ### 2.1 认证模块
 
@@ -286,7 +286,128 @@
 
 ---
 
-### 2.4 订单模块
+### 2.4 收货地址模块
+
+#### GET `/api/user/addresses`
+
+获取当前用户收货地址列表（需 JWT）。按 `updated_at` 倒序，最近修改的在前。
+
+**出参 `data`：** `Address[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | number | 地址 ID |
+| `name` | string | 收货人姓名 |
+| `phone` | string | 手机号（列表接口已脱敏，如 `138****1234`） |
+| `province` | string | 省 |
+| `city` | string | 市 |
+| `district` | string | 区/县 |
+| `detail` | string | 详细地址 |
+| `is_default` | boolean | 是否默认地址 |
+
+**归属：** `controllers/client/address.controller.js` → `getList`
+
+---
+
+#### POST `/api/user/addresses`
+
+新增收货地址（需 JWT）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Body | `name` | string | 是 | 收货人姓名 |
+| Body | `phone` | string | 是 | 11 位数字手机号 |
+| Body | `province` | string | 是 | 省 |
+| Body | `city` | string | 是 | 市 |
+| Body | `district` | string | 是 | 区/县 |
+| Body | `detail` | string | 是 | 详细地址 |
+| Body | `is_default` | boolean | 否 | 是否设为默认；用户首条地址强制为默认 |
+
+**业务规则：**
+
+- 入库前对所有字符串字段 `trim()`
+- 若 `is_default=true`，先将该用户其他地址全部置为非默认，再插入新地址（事务）
+- 若是用户第一条地址，忽略入参，强制 `is_default=true`
+
+**出参 `data`：** 新建 `Address` 对象（手机号不脱敏）
+
+**错误码：**
+
+| code | 说明 |
+|---|---|
+| `1001` | 必填项缺失（`msg` 含具体字段提示） |
+| `47001` | 手机号格式不正确 |
+
+**归属：** `controllers/client/address.controller.js` → `create`
+
+---
+
+#### PUT `/api/user/addresses/:id`
+
+更新收货地址（需 JWT）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 地址 ID |
+| Body | `name` | string | 是 | 收货人姓名 |
+| Body | `phone` | string | 是 | 11 位数字手机号 |
+| Body | `province` | string | 是 | 省 |
+| Body | `city` | string | 是 | 市 |
+| Body | `district` | string | 是 | 区/县 |
+| Body | `detail` | string | 是 | 详细地址 |
+| Body | `is_default` | boolean | 否 | 是否设为默认 |
+
+**业务规则：**
+
+- `user_id` 仅从 JWT 解析，不接受前端传参
+- 地址必须属于当前用户，否则返回不存在
+- 入库前对所有字符串字段 `trim()`
+- 若 `is_default=true`，事务内先将该用户其他地址置为非默认，再更新目标地址
+- 保证同一用户下最多只有一条默认地址
+
+**出参 `data`：** 更新后的 `Address` 对象（手机号不脱敏）
+
+**错误码：**
+
+| code | 说明 |
+|---|---|
+| `1001` | 地址 id 无效 / 必填项缺失（`msg` 含具体字段提示） |
+| `47001` | 手机号格式不正确 |
+| `40405` | 地址不存在或不属于当前用户 |
+
+**归属：** `controllers/client/address.controller.js` → `update`
+
+---
+
+#### PUT `/api/user/addresses/:id/default`
+
+将指定地址设为当前用户的默认地址（需 JWT）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 地址 ID |
+
+**业务规则：**
+
+- `user_id` 仅从 JWT 解析，不接受前端传参
+- 地址必须属于当前用户，否则返回不存在
+- 事务内先将该用户其他地址 `is_default` 置为 `0`，再将目标地址置为 `1`
+- 保证同一用户下最多只有一条默认地址
+
+**出参 `data`：** 更新后的 `Address` 对象（手机号不脱敏）
+
+**错误码：**
+
+| code | 说明 |
+|---|---|
+| `1001` | 地址 id 无效 |
+| `40405` | 地址不存在或不属于当前用户 |
+
+**归属：** `controllers/client/address.controller.js` → `setDefault`
+
+---
+
+### 2.5 订单模块
 
 #### POST `/api/orders/pay-notify`
 
@@ -726,7 +847,7 @@ attributes_hash = SHA256(hashInput)
 | `images` | string[] | SKU 图片 URL 数组 |
 | `is_default` | number | 0/1 是否默认 |
 | `status` | number | 0/1 启用状态 |
-
+---
 > `attributes_hash` 仅存库，所有接口均不返回。
 
 #### GET `/api/products/:productId/skus`
@@ -949,7 +1070,7 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ## 五、接口索引速查
 
-### C 端（15）
+### C 端（19）
 
 | 方法 | 路由 | 鉴权 | Controller 方法 |
 |---|---|---|---|
@@ -962,6 +1083,10 @@ Query 参数同 B 端 `GET /api/orders`。
 | POST | `/api/cart` | JWT | `client/cart.controller` → `addItem` |
 | PUT | `/api/cart/:id` | JWT | `client/cart.controller` → `updateItem` |
 | DELETE | `/api/cart/:id` | JWT | `client/cart.controller` → `removeItem` |
+| GET | `/api/user/addresses` | JWT | `client/address.controller` → `getList` |
+| POST | `/api/user/addresses` | JWT | `client/address.controller` → `create` |
+| PUT | `/api/user/addresses/:id` | JWT | `client/address.controller` → `update` |
+| PUT | `/api/user/addresses/:id/default` | JWT | `client/address.controller` → `setDefault` |
 | POST | `/api/orders/pay-notify` | 无 | `client/order.controller` → `payNotify` |
 | GET | `/api/orders` | JWT | `client/order.controller` → `getList` |
 | POST | `/api/orders` | JWT | `client/order.controller` → `createOrder` |
@@ -1066,7 +1191,25 @@ Query 参数同 B 端 `GET /api/orders`。
 
 **索引：** `(product_id, attributes_hash)` 唯一，保证同商品下规格组合不重复。
 
-### 7.4 业务流程速览
+### 7.4 `addresses`
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | bigint | 否 | 主键，自增 |
+| `user_id` | bigint | 否 | 用户 ID，关联 `users.id` |
+| `name` | varchar | 否 | 收货人姓名 |
+| `phone` | varchar | 否 | 手机号 |
+| `province` | varchar | 否 | 省 |
+| `city` | varchar | 否 | 市 |
+| `district` | varchar | 否 | 区/县 |
+| `detail` | varchar | 否 | 详细地址 |
+| `is_default` | tinyint | 否 | 0/1 是否默认地址 |
+| `created_at` | datetime | 否 | 创建时间 |
+| `updated_at` | datetime | 否 | 更新时间 |
+
+**索引：** `user_id`
+
+### 7.5 业务流程速览
 
 ```
 二级分类.attribute_schema.keys
