@@ -184,7 +184,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     function onAddressTap() {
       runDebounced(() => {
         common_vendor.index.navigateTo({
-          url: `/pages/address/select/index?selected_id=${routeParams.value.address_id || ""}`,
+          url: `/pages/user/addresses?selected_id=${routeParams.value.address_id || ""}`,
           events: new common_vendor.UTSJSONObject({
             onAddressSelected(data = null) {
               if (data === null || data === void 0 ? null : data.id) {
@@ -325,8 +325,9 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         }, 1500);
         return null;
       }
-      loadAddressList();
-      loadPreview();
+      loadAddressList().then(() => {
+        return loadPreview();
+      });
     });
     common_vendor.onShow(() => {
       try {

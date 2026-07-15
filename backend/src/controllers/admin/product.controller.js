@@ -3,6 +3,9 @@ const { success, fail } = require("../../utils/response");
 const categoryModel = require("../../models/category.model");
 const productModel = require("../../models/product.model");
 const skuModel = require("../../models/sku.model");
+const batchImportService = require("../../services/product-batch-import.service");
+const batchDeleteService = require("../../services/product-batch-delete.service");
+const templateService = require("../../services/product-batch-import-template.service");
 
 function buildTree(rows) {
   const level1 = rows.filter((r) => r.level === 1);
@@ -464,6 +467,129 @@ async function deleteProduct(req, res, next) {
   }
 }
 
+/**
+ * 批量删除商品（部分成功模型，HTTP 始终 200）。
+ *
+ * 请求体：{ ids: number[], cascade?: boolean }
+ * - cascade=false（默认，保护模式）：商品下存在 SKU 时拒绝删除
+ * - cascade=true（级联模式）：同时删除商品及其全部 SKU
+ */
+async function batchDeleteProducts(req, res, next) {
+  try {
+    const { ids, cascade } = req.body;
+
+    if (!Array.isArray(ids)) {
+      return fail(res, {
+        code: ErrorCode.PARAM_INVALID,
+        msg: "ids 必须为数组",
+      });
+    }
+
+    if (ids.length === 0) {
+      return fail(res, {
+        code: ErrorCode.PARAM_INVALID,
+        msg: "ids 不能为空",
+      });
+    }
+
+    const cascadeMode =
+      cascade === true || cascade === "true" || cascade === 1 || cascade === "1";
+
+    const data = await batchDeleteService.batchDelete({
+      ids,
+      cascade: cascadeMode,
+    });
+
+    // 部分成功：无论成功/失败比例如何，均返回 200
+    success(res, data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function downloadImportTemplate(req, res, next) {
+  try {
+    const categoryId = Number(req.query.category_id);
+    if (!categoryId) {
+      return fail(res, {
+        code: ErrorCode.PRODUCT_CATEGORY_INVALID,
+        msg: "category_id 无效",
+      });
+    }
+
+    const category = await categoryModel.findById(categoryId);
+    if (!category) {
+      return fail(res, {
+        code: ErrorCode.CATEGORY_NOT_FOUND,
+        msg: "分类不存在",
+        httpStatus: 404,
+      });
+    }
+
+    const { buffer, filename } = await templateService.generateTemplate(category);
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+    res.setHeader(
+      "Content-Disposition",
+      templateService.buildContentDisposition(filename)
+    );
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function batchImport(req, res, next) {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return fail(res, {
+        code: ErrorCode.UPLOAD_FILE_REQUIRED,
+        msg: "请上传 Excel 文件",
+      });
+    }
+
+    const categoryId = Number(req.body.category_id);
+    if (!categoryId) {
+      return fail(res, {
+        code: ErrorCode.PRODUCT_CATEGORY_INVALID,
+        msg: "category_id 无效",
+      });
+    }
+
+    const category = await categoryModel.findById(categoryId);
+    if (!category) {
+      return fail(res, {
+        code: ErrorCode.PRODUCT_CATEGORY_INVALID,
+        msg: "分类不存在",
+      });
+    }
+
+    const data = await batchImportService.processImport({
+      fileBuffer: req.file.buffer,
+      category,
+    });
+
+    success(res, data);
+  } catch (err) {
+    if (
+      err.message &&
+      (err.message.includes("Excel") ||
+        err.message.includes("缺少必要列") ||
+        err.message.includes("缺少固有规格列") ||
+        err.message.includes("无有效数据行"))
+    ) {
+      return fail(res, {
+        code: ErrorCode.PARAM_INVALID,
+        msg: err.message,
+      });
+    }
+    next(err);
+  }
+}
+
 function validateImages(images) {
   if (images === undefined || images === null) {
     return { ok: true, value: [] };
@@ -659,6 +785,9 @@ module.exports = {
   updateProduct,
   updateProductStatus,
   deleteProduct,
+  batchDeleteProducts,
+  downloadImportTemplate,
+  batchImport,
   createSku,
   listSkusByProduct,
   batchCreateSkus,

@@ -16,6 +16,10 @@ if (!Math) {
   "./pages/order/search/index.js";
   "./pages/product/detail/index.js";
   "./pages/user/index.js";
+  "./pages/user/addresses.js";
+  "./pages/user/account-bind.js";
+  "./pages/user/privacy.js";
+  "./pages/user/profile.js";
   "./workers/helloWorkerTask.js";
   "./workers/sendableTransferWorker.js";
 }

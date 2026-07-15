@@ -70,6 +70,10 @@ const ErrorCode = {
   UPLOAD_TYPE_INVALID: 46002,
   UPLOAD_SIZE_EXCEEDED: 46003,
   UPLOAD_FAILED: 46004,
+
+  // 收货地址 47xxx
+  ADDRESS_PHONE_INVALID: 47001,
+  ADDRESS_NOT_FOUND: 40405,
 };
 
 const ErrorMessages = {

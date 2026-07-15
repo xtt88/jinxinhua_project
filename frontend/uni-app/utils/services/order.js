@@ -202,28 +202,75 @@ function paginate(list, page, pageSize) {
   };
 }
 
-const mockAddresses = [
-  {
-    id: 1,
-    name: "王大明",
-    phone: "13888888888",
-    province: "上海市",
-    city: "上海市",
-    district: "浦东新区",
-    detail: "张江高科技园区博云路2号 浦东软件园",
-    is_default: true,
-  },
-  {
-    id: 2,
-    name: "李小红",
-    phone: "13912345678",
-    province: "北京市",
-    city: "北京市",
-    district: "海淀区",
-    detail: "中关村大街1号",
-    is_default: false,
-  },
-];
+/** 最近一次拉取的地址列表（供订单预览解析默认地址） */
+let addressCache = [];
+
+/**
+ * 获取收货地址列表
+ */
+export async function fetchAddressList() {
+  const list = await request({
+    url: "/api/user/addresses",
+    method: "GET",
+  }).then((res) => unwrap(res));
+
+  addressCache = Array.isArray(list) ? list.map((row) => ({ ...row })) : [];
+  return addressCache.map((row) => ({ ...row }));
+}
+
+/**
+ * 新增收货地址
+ * @param {{ name: string, phone: string, province: string, city: string, district: string, detail: string, is_default?: boolean }} payload
+ */
+export async function createAddress(payload) {
+  const created = await request({
+    url: "/api/user/addresses",
+    method: "POST",
+    data: payload,
+  }).then((res) => unwrap(res));
+
+  await fetchAddressList();
+  return created;
+}
+
+/**
+ * 更新收货地址
+ * @param {number} id
+ * @param {{ name: string, phone: string, province: string, city: string, district: string, detail: string, is_default?: boolean }} payload
+ */
+export async function updateAddress(id, payload) {
+  const updated = await request({
+    url: `/api/user/addresses/${id}`,
+    method: "PUT",
+    data: payload,
+  }).then((res) => unwrap(res));
+
+  await fetchAddressList();
+  return updated;
+}
+
+/**
+ * 将指定地址设为默认
+ * @param {number} id
+ */
+export async function setDefaultAddress(id) {
+  const updated = await request({
+    url: `/api/user/addresses/${id}/default`,
+    method: "PUT",
+  }).then((res) => unwrap(res));
+
+  await fetchAddressList();
+  return updated;
+}
+
+function resolveAddressById(addressId) {
+  if (!addressId) return null;
+  return addressCache.find((row) => row.id === Number(addressId)) || null;
+}
+
+function resolveDefaultAddress() {
+  return addressCache.find((row) => row.is_default) || addressCache[0] || null;
+}
 
 /**
  * 获取订单列表（分页）
@@ -311,28 +358,6 @@ export function buildSkuLabel(sku) {
   return Object.entries(sku.attributes)
     .map(([key, value]) => `${key}: ${value}`)
     .join(" | ");
-}
-
-/**
- * 获取收货地址列表
- */
-export async function fetchAddressList() {
-  // return request({
-  //   url: "/api/addresses",
-  //   method: "GET",
-  // }).then((res) => unwrap(res));
-
-  await new Promise((resolve) => setTimeout(resolve, 120));
-  return mockAddresses.map((row) => ({ ...row }));
-}
-
-function resolveAddressById(addressId) {
-  if (!addressId) return null;
-  return mockAddresses.find((row) => row.id === Number(addressId)) || null;
-}
-
-function resolveDefaultAddress() {
-  return mockAddresses.find((row) => row.is_default) || mockAddresses[0] || null;
 }
 
 function normalizePreviewItemFromCart(cartItem) {
@@ -484,6 +509,12 @@ export async function fetchOrderPreview(params = {}) {
       : [];
 
   await new Promise((resolve) => setTimeout(resolve, 280));
+
+  if (addressCache.length === 0) {
+    await fetchAddressList().catch(() => {
+      addressCache = [];
+    });
+  }
 
   if (cartIds.length > 0) {
     return fetchOrderPreviewFromCart(cartIds, addressId);

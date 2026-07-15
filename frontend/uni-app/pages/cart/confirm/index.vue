@@ -470,7 +470,7 @@ function closeAddressPicker() {
 function onAddressTap() {
   runDebounced(() => {
     uni.navigateTo({
-      url: `/pages/address/select/index?selected_id=${routeParams.value.address_id || ""}`,
+      url: `/pages/user/addresses?selected_id=${routeParams.value.address_id || ""}`,
       events: {
         onAddressSelected(data) {
           if (data?.id) {
@@ -618,8 +618,7 @@ onLoad((options) => {
     return;
   }
 
-  loadAddressList();
-  loadPreview();
+  loadAddressList().then(() => loadPreview());
 });
 
 onShow(() => {

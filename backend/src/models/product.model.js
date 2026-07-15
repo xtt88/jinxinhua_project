@@ -136,11 +136,23 @@ async function findSkusByProductId(productId) {
   return skuModel.findByProductId(productId);
 }
 
-async function create(data) {
-  const pool = getPool();
+async function findByBrandAndProductName(brand_name, product_name, conn) {
+  const db = conn || getPool();
+  const [rows] = await db.query(
+    `SELECT id, category_id, brand_name, product_name, description, min_price, sales_count,
+            main_images, attribute_keys, status, created_at, updated_at
+     FROM products
+     WHERE brand_name = ? AND product_name = ?
+     LIMIT 1`,
+    [brand_name, product_name]
+  );
+  return formatProductRow(rows[0] || null);
+}
+
+async function insertWithConn(data, conn) {
   const mainImagesJson = JSON.stringify(data.main_images || []);
   const attributeKeysJson = JSON.stringify(data.attribute_keys || []);
-  const [result] = await pool.query(
+  const [result] = await conn.query(
     `INSERT INTO products
        (category_id, brand_name, product_name, description, min_price, main_images, attribute_keys, status)
      VALUES (?, ?, ?, ?, 0, ?, ?, 0)`,
@@ -153,7 +165,13 @@ async function create(data) {
       attributeKeysJson,
     ]
   );
-  return findById(result.insertId);
+  return result.insertId;
+}
+
+async function create(data) {
+  const pool = getPool();
+  const insertId = await insertWithConn(data, pool);
+  return findById(insertId);
 }
 
 async function updateById(id, data) {
@@ -225,9 +243,11 @@ async function deleteWithSkus(id) {
 module.exports = {
   findList,
   findById,
+  findByBrandAndProductName,
   findDetailById,
   findSkusByProductId,
   create,
+  insertWithConn,
   updateById,
   updateStatus,
   mergeAttributeKeys,
