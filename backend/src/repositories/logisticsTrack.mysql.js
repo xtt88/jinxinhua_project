@@ -60,15 +60,62 @@ async function findByLogisticCode(logisticCode) {
   return formatRow(rows[0] || null);
 }
 
-async function createOnShip({ order_no, logistic_code, shipper_code }) {
-  const pool = getPool();
-  await pool.query(
+/**
+ * 发货时初始化物流轨迹行
+ * @param {{ order_no: string, logistic_code: string, shipper_code?: string|null }} data
+ * @param {import('mysql2/promise').PoolConnection} [conn] 传入则参与外层事务
+ */
+async function createOnShip({ order_no, logistic_code, shipper_code }, conn) {
+  const db = conn || getPool();
+  await db.query(
     `INSERT INTO order_logistics_tracks
        (order_no, logistic_code, shipper_code, state, is_subscribed)
      VALUES (?, ?, ?, 0, 0)`,
     [order_no, logistic_code, shipper_code ?? null]
   );
+  if (conn) {
+    return {
+      order_no,
+      logistic_code,
+      shipper_code: shipper_code ?? null,
+      state: 0,
+      is_subscribed: 0,
+    };
+  }
   return findByOrderNo(order_no);
+}
+
+/**
+ * 事务内按 order_no 查询（用于发货去重）
+ */
+async function findByOrderNoWithConn(conn, orderNo) {
+  const [rows] = await conn.query(
+    `SELECT id, order_no, logistic_code, shipper_code, state, raw_state,
+            last_update_time, tracks_json, api_request_count, is_subscribed,
+            subscribe_time, error_message, created_at, updated_at
+     FROM order_logistics_tracks
+     WHERE order_no = ?
+     LIMIT 1`,
+    [orderNo]
+  );
+  return formatRow(rows[0] || null);
+}
+
+/**
+ * 事务内更新物流关键字段
+ */
+async function updateShipFieldsWithConn(
+  conn,
+  orderNo,
+  { logistic_code, shipper_code }
+) {
+  await conn.query(
+    `UPDATE order_logistics_tracks
+     SET logistic_code = ?, shipper_code = ?, state = 0, is_subscribed = 0,
+         error_message = NULL
+     WHERE order_no = ?`,
+    [logistic_code, shipper_code ?? null, orderNo]
+  );
 }
 
 async function updateByOrderNo(orderNo, patch) {
@@ -135,6 +182,8 @@ module.exports = {
   findByOrderNo,
   findByLogisticCode,
   createOnShip,
+  findByOrderNoWithConn,
+  updateShipFieldsWithConn,
   updateByOrderNo,
   incrementApiRequestCount,
 };

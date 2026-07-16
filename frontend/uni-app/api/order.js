@@ -10,6 +10,7 @@ export {
   payOrder,
   buildOrderPreviewFromCartItems,
   getOrderStatusLabel,
+  normalizeOrderStatus,
   resolveProductSnapCover,
   resolveProductTitle,
   resolveSkuText,

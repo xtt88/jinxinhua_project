@@ -104,7 +104,7 @@
 import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import UniIcons from "@/uni_modules/uni-icons/components/uni-icons/uni-icons.vue";
-import { fetchOrderList, getOrderStatusLabel } from "@/api/order.js";
+import { fetchOrderList, getOrderStatusLabel, normalizeOrderStatus, OrderStatus } from "@/api/order.js";
 import { DS_OUTLINE, DS_PRIMARY } from "@/styles/design-tokens.js";
 
 const DEFAULT_PLACEHOLDER = "/static/shuijiao.jpg";
@@ -175,11 +175,22 @@ function formatPrice(cents) {
 }
 
 function statusClass(status) {
-  const value = Number(status);
-  if (value === 3) return "order-search-card__status--success";
-  if (value === 2 || value === 1) return "order-search-card__status--primary";
-  if (value === 4 || value === 5 || value === 6) return "order-search-card__status--muted";
-  if (value === 0) return "order-search-card__status--warning";
+  const value = normalizeOrderStatus(status);
+  if (value === OrderStatus.COMPLETED) return "order-search-card__status--success";
+  if (
+    value === OrderStatus.PENDING_SHIP ||
+    value === OrderStatus.PENDING_RECEIVE
+  ) {
+    return "order-search-card__status--primary";
+  }
+  if (
+    value === OrderStatus.CANCELLED ||
+    value === OrderStatus.REFUNDING ||
+    value === OrderStatus.REFUNDED
+  ) {
+    return "order-search-card__status--muted";
+  }
+  if (value === OrderStatus.PENDING_PAY) return "order-search-card__status--warning";
   return "";
 }
 

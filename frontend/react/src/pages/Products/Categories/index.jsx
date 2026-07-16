@@ -17,6 +17,7 @@ import {
   message,
 } from 'antd'
 import PageLayout from '../../../components/PageLayout'
+import { USE_MOCK } from '../../../config/api'
 import {
   createCategory,
   deleteCategory,
@@ -189,6 +190,7 @@ export default function ProductCategories() {
         await updateCategory(editingRecord.id, payload)
         message.success('更新成功')
         closeModal()
+        await loadCategories()
       } else {
         const level = values.level
         const parentId = level === 1 ? 0 : values.parent_id
@@ -210,6 +212,7 @@ export default function ProductCategories() {
         await createCategory(payload)
         message.success('添加成功')
         closeModal()
+        await loadCategories()
       }
     } catch (err) {
       if (err?.errorFields) return
@@ -228,6 +231,7 @@ export default function ProductCategories() {
       try {
         await deleteCategory(id)
         message.success('删除成功')
+        await loadCategories()
       } catch (error) {
         const rawMsg = error?.response?.data?.msg || error?.message
         const blockedContent = getDeleteBlockedContent(rawMsg)
@@ -238,7 +242,7 @@ export default function ProductCategories() {
         message.error(rawMsg || '删除失败，请重试')
       }
     },
-    [flatCategories, openDeleteBlockedModal],
+    [flatCategories, loadCategories, openDeleteBlockedModal],
   )
 
   const columns = [
@@ -310,17 +314,19 @@ export default function ProductCategories() {
       title="产品类型"
       actions={
         <Space>
-          <Popconfirm
-            title="确认重置？"
-            description="将恢复为初始数据"
-            okText="确认"
-            cancelText="取消"
-            onConfirm={resetCategories}
-          >
-            <Button type="dashed" size="small">
-              重置Mock数据
-            </Button>
-          </Popconfirm>
+          {USE_MOCK ? (
+            <Popconfirm
+              title="确认重置？"
+              description="将恢复为初始 Mock 数据"
+              okText="确认"
+              cancelText="取消"
+              onConfirm={resetCategories}
+            >
+              <Button type="dashed" size="small">
+                重置Mock数据
+              </Button>
+            </Popconfirm>
+          ) : null}
           <Button type="primary" onClick={openAddModal}>
             + 添加类型
           </Button>

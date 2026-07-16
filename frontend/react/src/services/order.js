@@ -1,6 +1,6 @@
 import { USE_MOCK } from '../config/api'
 import request from '../utils/request'
-import { ORDER_STATUS } from '../utils/orderStatus'
+import { ORDER_STATUS, normalizeOrderStatus } from '../utils/orderStatus'
 
 const ADMIN_HEADERS = { 'X-Admin-Host': '1' }
 const MOCK_DELAY_MS = 400
@@ -102,12 +102,13 @@ const MOCK_ORDERS = [
     total_amount: 29900,
     freight: 0,
     pay_amount: 29900,
-    status: 1,
+    status: ORDER_STATUS.PENDING_SHIP,
     pay_time: '2025-07-01 10:30:00',
     created_at: '2025-07-01 10:28:15',
     updated_at: '2025-07-01 10:30:00',
     wx_pay_no: '4200002815202507011234567890',
     remark: null,
+    express_way: 0,
     express_company: null,
     tracking_no: null,
     ship_time: null,
@@ -130,12 +131,13 @@ const MOCK_ORDERS = [
     total_amount: 15800,
     freight: 0,
     pay_amount: 15800,
-    status: 5,
+    status: ORDER_STATUS.REFUNDING,
     pay_time: '2025-06-30 16:20:00',
     created_at: '2025-06-30 16:18:42',
     updated_at: '2025-07-01 09:10:00',
     wx_pay_no: '4200002815202506309876543210',
     remark: '客户申请退款',
+    express_way: 0,
     express_company: null,
     tracking_no: null,
     ship_time: null,
@@ -153,13 +155,15 @@ const MOCK_ORDERS = [
     total_amount: 8900,
     freight: 0,
     pay_amount: 8900,
-    status: 2,
+    status: ORDER_STATUS.PENDING_RECEIVE,
     pay_time: '2025-06-29 14:05:00',
     created_at: '2025-06-29 14:02:11',
     updated_at: '2025-06-30 11:00:00',
     wx_pay_no: '4200002815202506291122334455',
     remark: null,
+    express_way: 0,
     express_company: '顺丰速运',
+    shipper_code: 'SF',
     tracking_no: 'SF1234567890',
     ship_time: '2025-06-30 11:00:00',
     buyer_name: '李四',
@@ -181,12 +185,13 @@ const MOCK_ORDERS = [
     total_amount: 4500,
     freight: 0,
     pay_amount: 4500,
-    status: 0,
+    status: ORDER_STATUS.PENDING_PAY,
     pay_time: null,
     created_at: '2025-06-28 10:15:33',
     updated_at: '2025-06-28 10:15:33',
     wx_pay_no: null,
     remark: null,
+    express_way: 0,
     express_company: null,
     tracking_no: null,
     ship_time: null,
@@ -209,13 +214,15 @@ const MOCK_ORDERS = [
     total_amount: 52000,
     freight: 0,
     pay_amount: 52000,
-    status: 3,
+    status: ORDER_STATUS.COMPLETED,
     pay_time: '2025-06-27 15:30:00',
     created_at: '2025-06-27 15:28:00',
     updated_at: '2025-07-01 08:00:00',
     wx_pay_no: '4200002815202506275566778899',
     remark: null,
+    express_way: 0,
     express_company: '中通快递',
+    shipper_code: 'ZTO',
     tracking_no: 'ZT9876543210',
     ship_time: '2025-06-28 09:00:00',
     buyer_name: '赵六',
@@ -241,8 +248,10 @@ function filterMockOrders(params = {}) {
   let result = [...mockOrders]
 
   if (params.status !== undefined && params.status !== '' && params.status != null) {
-    const status = Number(params.status)
-    result = result.filter((item) => item.status === status)
+    const status = normalizeOrderStatus(params.status)
+    result = result.filter(
+      (item) => normalizeOrderStatus(item.status) === status,
+    )
   }
 
   if (params.order_no) {
@@ -283,28 +292,62 @@ async function mockUpdateOrderStatus(id, status) {
   }
   mockOrders[index] = {
     ...mockOrders[index],
-    status,
+    status: normalizeOrderStatus(status),
     updated_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
   }
   return mockOrders[index]
 }
 
-async function mockShipOrder(id, { express_company, tracking_no }) {
+async function mockShipOrder(id, payload = {}) {
   await mockDelay()
   const index = mockOrders.findIndex((item) => item.id === Number(id))
   if (index === -1) {
     throw new Error('订单不存在')
   }
-  if (mockOrders[index].status !== ORDER_STATUS.PAID) {
+  if (normalizeOrderStatus(mockOrders[index].status) !== ORDER_STATUS.PENDING_SHIP) {
     throw new Error('当前订单状态不可发货')
   }
+  const {
+    shipper_code,
+    express_company,
+    tracking_no,
+    customer_name,
+    ship_time,
+  } = payload
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
   mockOrders[index] = {
     ...mockOrders[index],
-    status: ORDER_STATUS.SHIPPED,
-    express_company,
-    tracking_no,
-    ship_time: now,
+    status: ORDER_STATUS.PENDING_RECEIVE,
+    shipper_code: shipper_code || express_company || null,
+    express_company: express_company || shipper_code || null,
+    tracking_no: tracking_no || null,
+    customer_name: customer_name || null,
+    ship_time: ship_time || now,
+    updated_at: now,
+  }
+  return mockOrders[index]
+}
+
+async function mockConfirmDelivery(id) {
+  await mockDelay()
+  const index = mockOrders.findIndex((item) => item.id === Number(id))
+  if (index === -1) {
+    throw new Error('订单不存在')
+  }
+  const order = mockOrders[index]
+  if (Number(order.express_way) !== 1) {
+    throw new Error('仅自行配送订单可确认配送完成')
+  }
+  if (normalizeOrderStatus(order.status) !== ORDER_STATUS.PENDING_RECEIVE) {
+    throw new Error('仅待收货订单可确认配送完成')
+  }
+  if (!order.ship_time) {
+    throw new Error('请先完成排期发货')
+  }
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  mockOrders[index] = {
+    ...order,
+    status: ORDER_STATUS.COMPLETED,
     updated_at: now,
   }
   return mockOrders[index]
@@ -312,7 +355,7 @@ async function mockShipOrder(id, { express_company, tracking_no }) {
 
 /**
  * 获取订单列表（B 端）
- * @param {{ status?: number, order_no?: string, page?: number, pageSize?: number }} params
+ * @param {{ status?: string, order_no?: string, page?: number, pageSize?: number }} params
  */
 export async function getOrderList(params = {}) {
   if (USE_MOCK) {
@@ -333,9 +376,10 @@ export async function getOrderDetail(id) {
 }
 
 /**
- * 更新订单状态
+ * 更新订单状态（通用流转：如 refunding → refunded）
+ * 发货 / 确认配送请用 shipOrder / confirmDelivery
  * @param {number | string} id
- * @param {number} status
+ * @param {string} status
  */
 export async function updateOrderStatus(id, status) {
   if (USE_MOCK) {
@@ -345,9 +389,9 @@ export async function updateOrderStatus(id, status) {
 }
 
 /**
- * 订单发货
+ * 订单发货 / 自行配送排期
  * @param {number | string} id
- * @param {{ express_company: string, tracking_no: string }} data
+ * @param {{ shipper_code?: string, tracking_no?: string, customer_name?: string, ship_time?: string }} data
  */
 export async function shipOrder(id, data) {
   if (USE_MOCK) {
@@ -357,8 +401,19 @@ export async function shipOrder(id, data) {
 }
 
 /**
+ * 确认自行配送完成
+ * @param {number | string} id
+ */
+export async function confirmDelivery(id) {
+  if (USE_MOCK) {
+    return mockConfirmDelivery(id)
+  }
+  return request.post(`/api/orders/${id}/confirm-delivery`, {}, { headers: ADMIN_HEADERS })
+}
+
+/**
  * 导出订单列表
- * @param {{ status?: number, order_no?: string }} params
+ * @param {{ status?: string, order_no?: string }} params
  */
 export async function exportOrders(params = {}) {
   return request.get('/api/export/orders', { params, headers: ADMIN_HEADERS })

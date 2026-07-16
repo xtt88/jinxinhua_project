@@ -79,13 +79,15 @@ function isStale(lastUpdateTime) {
 }
 
 /**
- * 从 orders 权威字段构建快递鸟查询参数
+ * 从 orders 权威履约字段构建快递鸟查询参数
+ *（track 可作为兜底：历史数据仅写过轨迹表时）
  * @param {object} order
+ * @param {object|null} [track]
  */
-function buildKdniaoParamsFromOrder(order) {
+function buildKdniaoParamsFromOrder(order, track = null) {
   return {
-    shipperCode: order.shipper_code,
-    logisticCode: order.tracking_no,
+    shipperCode: order.shipper_code || track?.shipper_code,
+    logisticCode: order.tracking_no || track?.logistic_code || undefined,
     customerName: order.customer_name || undefined,
   };
 }
@@ -112,10 +114,13 @@ async function recordApiCall(orderNo) {
 }
 
 /**
- * 发货成功后：镜像写入 tracks 并订阅快递鸟（失败不回滚发货）
- * @param {object} order 发货后的订单对象
+ * 发货成功后：确保 tracks 行存在并订阅快递鸟（失败不回滚发货）
+ * 注意：正常链路由 order.model.shipOrder 事务内已写入 tracks；
+ * 此处仅兜底补写 + 订阅。
+ * @param {object} order 发货后的订单对象（可带临时 shipper_code / customer_name）
+ * @param {{ shipper_code?: string, customer_name?: string }} [extra]
  */
-async function onOrderShipped(order) {
+async function onOrderShipped(order, extra = {}) {
   if (!order || order.express_way !== ExpressWay.COURIER) {
     return;
   }
@@ -123,10 +128,19 @@ async function onOrderShipped(order) {
   const repo = getLogisticsTrackRepo();
   const orderNo = order.order_no;
   const logisticCode = String(order.tracking_no || "").trim();
-  const shipperCode = String(order.shipper_code || "").trim();
+  const shipperCode = String(
+    extra.shipper_code || order.shipper_code || ""
+  ).trim();
+  const customerName =
+    extra.customer_name != null
+      ? String(extra.customer_name).trim()
+      : order.customer_name || undefined;
 
   if (!orderNo || !logisticCode || !shipperCode) {
-    console.warn("[logistics] onOrderShipped skip: missing tracking fields", orderNo);
+    console.warn(
+      "[logistics] onOrderShipped skip: missing tracking fields",
+      orderNo
+    );
     return;
   }
 
@@ -143,7 +157,7 @@ async function onOrderShipped(order) {
     const result = await kdniaoService.subscribeTrace({
       shipperCode,
       logisticCode,
-      customerName: order.customer_name || undefined,
+      customerName: customerName || undefined,
     });
     await recordApiCall(orderNo);
 
@@ -167,6 +181,13 @@ async function onOrderShipped(order) {
     console.error("[logistics] subscribe error", orderNo, err.message);
     throw err;
   }
+}
+
+/**
+ * 发货事务已写入 tracks 后的订阅入口（order.service 调用）
+ */
+async function subscribeAfterShip(order, extra = {}) {
+  return onOrderShipped(order, extra);
 }
 
 /**
@@ -301,7 +322,7 @@ async function refreshFromKdniao(order, track) {
   const orderNo = order.order_no;
   try {
     const result = await kdniaoService.queryTraceInstant(
-      buildKdniaoParamsFromOrder(order)
+      buildKdniaoParamsFromOrder(order, track)
     );
     await recordApiCall(orderNo);
 
@@ -417,6 +438,7 @@ async function getLogisticsForOrder(order) {
 
 module.exports = {
   onOrderShipped,
+  subscribeAfterShip,
   handleCallback,
   getLogisticsForOrder,
   tryUnsubscribeOnTerminalStatus,

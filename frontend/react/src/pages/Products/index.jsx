@@ -5,7 +5,6 @@ import {
   DownloadOutlined,
   EditOutlined,
   FileOutlined,
-  FilterOutlined,
   FolderOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -17,6 +16,7 @@ import {
   Dropdown,
   Empty,
   Input,
+  Modal,
   Popconfirm,
   Select,
   Space,
@@ -25,16 +25,20 @@ import {
   Tabs,
   Tag,
   Tree,
+  Upload,
   message,
 } from 'antd'
 import PageLayout from '../../components/PageLayout'
 import {
+  batchDeleteProducts,
+  batchImportProducts,
   deleteProduct,
   deleteSku,
+  downloadImportTemplate,
   formatProductDisplayName,
   formatProductPriceRange,
   getProductList,
-  MOCK_SKUS,
+  getSkuList,
   resolveCategoryBreadcrumb,
 } from '../../services/product'
 import useCategoryStore from '../../store/categoryStore'
@@ -133,6 +137,10 @@ function ProductTab({ onNavigate }) {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
+  const [importOpen, setImportOpen] = useState(false)
+  const [importCategoryId, setImportCategoryId] = useState(undefined)
+  const [importFile, setImportFile] = useState(null)
+  const [importSubmitting, setImportSubmitting] = useState(false)
 
   const requestParams = useMemo(() => {
     const params = {
@@ -379,6 +387,103 @@ function ProductTab({ onNavigate }) {
     { key: 'delete', label: '批量删除', disabled: selectedRowKeys.length === 0 },
   ]
 
+  const handleBulkMenuClick = async ({ key }) => {
+    if (key !== 'delete') {
+      message.info('批量上下架接口尚未开放')
+      return
+    }
+    if (selectedRowKeys.length === 0) return
+    Modal.confirm({
+      title: '确认批量删除？',
+      content: `将删除选中的 ${selectedRowKeys.length} 个商品（含关联 SKU）`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const result = await batchDeleteProducts({
+            ids: selectedRowKeys.map(Number),
+            cascade: true,
+          })
+          const okCount = result?.successIds?.length ?? selectedRowKeys.length
+          const failCount = result?.failed?.length ?? 0
+          message.success(
+            failCount > 0
+              ? `已删除 ${okCount} 个，失败 ${failCount} 个`
+              : `已删除 ${okCount} 个商品`,
+          )
+          setSelectedRowKeys([])
+          fetchProducts()
+        } catch (error) {
+          message.error(error?.message || '批量删除失败')
+        }
+      },
+    })
+  }
+
+  const leafCategoryOptions = useMemo(() => {
+    const options = []
+    for (const parent of categoryTree || []) {
+      for (const child of parent.children || []) {
+        options.push({
+          value: child.id,
+          label: `${parent.name} › ${child.name}`,
+        })
+      }
+    }
+    return options
+  }, [categoryTree])
+
+  const handleDownloadTemplate = async () => {
+    if (!importCategoryId) {
+      message.warning('请先选择二级分类')
+      return
+    }
+    try {
+      const blob = await downloadImportTemplate(importCategoryId)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `product-import-template-${importCategoryId}.xlsx`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      message.error(error?.message || '模板下载失败')
+    }
+  }
+
+  const handleImportSubmit = async () => {
+    if (!importCategoryId) {
+      message.warning('请选择二级分类')
+      return
+    }
+    if (!importFile) {
+      message.warning('请上传 Excel 文件')
+      return
+    }
+    setImportSubmitting(true)
+    try {
+      const result = await batchImportProducts({
+        categoryId: importCategoryId,
+        file: importFile,
+      })
+      const successCount = result?.successCount ?? result?.created?.length ?? 0
+      const failCount = result?.failed?.length ?? 0
+      message.success(
+        failCount > 0
+          ? `导入完成：成功 ${successCount}，失败 ${failCount}`
+          : `导入成功 ${successCount} 条`,
+      )
+      setImportOpen(false)
+      setImportFile(null)
+      fetchProducts()
+    } catch (error) {
+      message.error(error?.message || '导入失败')
+    } finally {
+      setImportSubmitting(false)
+    }
+  }
+
   return (
     <div className={styles.productLayout}>
       {!treeCollapsed ? (
@@ -448,7 +553,13 @@ function ProductTab({ onNavigate }) {
             />
           </div>
           <div className={styles.toolbarRight}>
-            <Dropdown menu={{ items: bulkMenuItems }} trigger={['click']}>
+            <Button icon={<FileOutlined />} onClick={() => setImportOpen(true)}>
+              批量导入
+            </Button>
+            <Dropdown
+              menu={{ items: bulkMenuItems, onClick: handleBulkMenuClick }}
+              trigger={['click']}
+            >
               <Button>批量操作</Button>
             </Dropdown>
             <Button
@@ -483,29 +594,110 @@ function ProductTab({ onNavigate }) {
           />
         </div>
       </div>
+
+      <Modal
+        title="批量导入商品"
+        open={importOpen}
+        onCancel={() => {
+          setImportOpen(false)
+          setImportFile(null)
+        }}
+        onOk={handleImportSubmit}
+        confirmLoading={importSubmitting}
+        okText="开始导入"
+        destroyOnClose
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <div>
+            <div style={{ marginBottom: 8 }}>二级分类</div>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="请选择二级分类"
+              options={leafCategoryOptions}
+              value={importCategoryId}
+              onChange={setImportCategoryId}
+              showSearch
+              optionFilterProp="label"
+            />
+          </div>
+          <Button onClick={handleDownloadTemplate} disabled={!importCategoryId}>
+            下载导入模板
+          </Button>
+          <Upload
+            accept=".xlsx,.xls"
+            maxCount={1}
+            beforeUpload={(file) => {
+              setImportFile(file)
+              return false
+            }}
+            onRemove={() => setImportFile(null)}
+            fileList={
+              importFile
+                ? [
+                    {
+                      uid: '-1',
+                      name: importFile.name,
+                      status: 'done',
+                      originFileObj: importFile,
+                    },
+                  ]
+                : []
+            }
+          >
+            <Button icon={<FileOutlined />}>选择 Excel 文件</Button>
+          </Upload>
+        </Space>
+      </Modal>
     </div>
   )
 }
 
-function SkuTab({ skus, onDelete, onNavigate }) {
-  const [search, setSearch] = useState('')
+function SkuTab({ onNavigate }) {
+  const [keywordInput, setKeywordInput] = useState('')
+  const [keyword, setKeyword] = useState('')
+  const [page, setPage] = useState(1)
+  const [skus, setSkus] = useState([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(false)
   const [selectedRowKeys, setSelectedRowKeys] = useState([])
-  const [currentPage, setCurrentPage] = useState(1)
 
-  const filteredSkus = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    if (!keyword) return skus
-    return skus.filter(
-      (item) =>
-        item.sku_code.toLowerCase().includes(keyword) ||
-        item.product_name.toLowerCase().includes(keyword),
-    )
-  }, [skus, search])
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setKeyword(keywordInput.trim())
+      setPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [keywordInput])
 
-  const paginatedSkus = useMemo(() => {
-    const start = (currentPage - 1) * PAGE_SIZE
-    return filteredSkus.slice(start, start + PAGE_SIZE)
-  }, [filteredSkus, currentPage])
+  const fetchSkus = useCallback(async () => {
+    setLoading(true)
+    try {
+      const params = { page, pageSize: PAGE_SIZE }
+      if (keyword) params.keyword = keyword
+      const res = await getSkuList(params)
+      setSkus(res.list ?? [])
+      setTotal(res.total ?? 0)
+    } catch {
+      setSkus([])
+      setTotal(0)
+    } finally {
+      setLoading(false)
+    }
+  }, [keyword, page])
+
+  useEffect(() => {
+    fetchSkus()
+  }, [fetchSkus])
+
+  const handleDelete = async (id) => {
+    try {
+      await deleteSku(id)
+      message.success('SKU 已删除')
+      fetchSkus()
+    } catch (error) {
+      message.error(error?.message || '删除失败，请重试')
+    }
+  }
 
   const columns = [
     {
@@ -537,7 +729,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
           className={styles.productLink}
           onClick={() => onNavigate(`/products/edit/${record.product_id}`)}
         >
-          {productName}
+          {productName || '—'}
         </button>
       ),
     },
@@ -548,7 +740,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       width: 220,
       render: (attributes) => (
         <Space size={[4, 4]} wrap className={styles.attributeTags}>
-          {Object.entries(attributes).map(([key, value], index) => (
+          {Object.entries(attributes || {}).map(([key, value], index) => (
             <Tag key={key} color={ATTRIBUTE_TAG_COLORS[index % ATTRIBUTE_TAG_COLORS.length]}>
               {key}: {value}
             </Tag>
@@ -561,7 +753,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       dataIndex: 'price',
       key: 'price',
       width: 120,
-      render: (price) => formatPrice(price),
+      render: (price) => formatPrice(Number(price) || 0),
     },
     {
       title: '库存',
@@ -569,7 +761,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       key: 'stock',
       width: 140,
       render: (stock) => {
-        const meta = getStockMeta(stock)
+        const meta = getStockMeta(Number(stock) || 0)
         return (
           <span className={styles.inventoryCell}>
             <span className={`${styles.inventoryDot} ${meta.dotClass}`} aria-hidden="true" />
@@ -584,7 +776,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       key: 'is_default',
       width: 100,
       render: (isDefault) =>
-        isDefault ? (
+        Number(isDefault) === 1 ? (
           <Tag color="blue">默认</Tag>
         ) : (
           <span className={styles.defaultNo}>否</span>
@@ -596,7 +788,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       key: 'status',
       width: 100,
       render: (status) => {
-        const meta = SKU_STATUS_MAP[status]
+        const meta = SKU_STATUS_MAP[status] || SKU_STATUS_MAP[0]
         return (
           <span className={`${styles.statusBadge} ${meta.className}`}>{meta.label}</span>
         )
@@ -619,7 +811,7 @@ function SkuTab({ skus, onDelete, onNavigate }) {
             title="确定要删除该 SKU 吗？"
             okText="确定"
             cancelText="取消"
-            onConfirm={() => onDelete(record.id)}
+            onConfirm={() => handleDelete(record.id)}
           >
             <Button
               type="text"
@@ -633,12 +825,6 @@ function SkuTab({ skus, onDelete, onNavigate }) {
     },
   ]
 
-  const bulkMenuItems = [
-    { key: 'publish', label: '批量上架', disabled: selectedRowKeys.length === 0 },
-    { key: 'unpublish', label: '批量下架', disabled: selectedRowKeys.length === 0 },
-    { key: 'delete', label: '批量删除', disabled: selectedRowKeys.length === 0 },
-  ]
-
   return (
     <>
       <div className={styles.toolbar}>
@@ -648,23 +834,8 @@ function SkuTab({ skus, onDelete, onNavigate }) {
             placeholder="搜索SKU编码或产品名称"
             prefix={<SearchOutlined />}
             allowClear
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setCurrentPage(1)
-            }}
-          />
-          <Button icon={<FilterOutlined />}>筛选</Button>
-        </div>
-        <div className={styles.toolbarRight}>
-          <Dropdown menu={{ items: bulkMenuItems }} trigger={['click']}>
-            <Button>批量操作</Button>
-          </Dropdown>
-          <Button
-            type="text"
-            className={styles.exportBtn}
-            icon={<DownloadOutlined />}
-            aria-label="下载导出"
+            value={keywordInput}
+            onChange={(e) => setKeywordInput(e.target.value)}
           />
         </div>
       </div>
@@ -672,20 +843,22 @@ function SkuTab({ skus, onDelete, onNavigate }) {
       <div className={styles.tableWrapper}>
         <Table
           rowKey="id"
+          loading={loading}
           columns={columns}
-          dataSource={paginatedSkus}
+          dataSource={skus}
           rowSelection={{
             selectedRowKeys,
             onChange: setSelectedRowKeys,
           }}
           pagination={{
-            current: currentPage,
+            current: page,
             pageSize: PAGE_SIZE,
-            total: filteredSkus.length,
+            total,
             showSizeChanger: false,
-            onChange: (page) => setCurrentPage(page),
-            showTotal: (total, range) => `显示 ${range[0]}-${range[1]} / 共 ${total} 项`,
+            onChange: setPage,
+            showTotal: (count, range) => `显示 ${range[0]}-${range[1]} / 共 ${count} 项`,
           }}
+          locale={{ emptyText: <Empty description="暂无 SKU 数据" /> }}
         />
       </div>
     </>
@@ -694,17 +867,6 @@ function SkuTab({ skus, onDelete, onNavigate }) {
 
 export default function Products() {
   const navigate = useNavigate()
-  const [skus, setSkus] = useState(MOCK_SKUS)
-
-  const handleDeleteSku = async (id) => {
-    try {
-      await deleteSku(id)
-      setSkus((prev) => prev.filter((item) => item.id !== id))
-      message.success('SKU 已删除')
-    } catch (error) {
-      message.error(error?.message || '删除失败，请重试')
-    }
-  }
 
   const tabItems = [
     {
@@ -715,9 +877,7 @@ export default function Products() {
     {
       key: 'sku',
       label: 'SKU',
-      children: (
-        <SkuTab skus={skus} onDelete={handleDeleteSku} onNavigate={navigate} />
-      ),
+      children: <SkuTab onNavigate={navigate} />,
     },
     {
       key: 'type',

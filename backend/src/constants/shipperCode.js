@@ -1,5 +1,6 @@
 /**
- * 快递鸟 ShipperCode 与支持快递公司列表
+ * 快递鸟 ShipperCode 与支持快递公司列表（常量回退源）
+ * 运行时列表优先读 MySQL `shippers` 表（见 scripts/create_shippers.sql）
  * @see https://www.kdniao.com/documents
  */
 

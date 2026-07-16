@@ -206,14 +206,21 @@
           </view>
         </scroll-view>
 
-        <view
-          class="sku-panel__confirm"
-          :class="{
-            'sku-panel__confirm--disabled': !canConfirmSku || actionLoading,
-          }"
-          @tap="onSkuConfirm"
-        >
-          <text class="sku-panel__confirm-text">{{ skuConfirmText }}</text>
+        <view class="sku-panel__footer">
+          <view class="sku-panel__selection">
+            <text class="sku-panel__selection-label">已选</text>
+            <text class="sku-panel__selection-text">{{ selectedSpecsText }}</text>
+            <text class="sku-panel__selection-price">¥ {{ skuPanelPriceText }}</text>
+          </view>
+          <view
+            class="sku-panel__confirm"
+            :class="{
+              'sku-panel__confirm--disabled': !canConfirmSku || actionLoading,
+            }"
+            @tap="onSkuConfirm"
+          >
+            <text class="sku-panel__confirm-text">{{ skuConfirmText }}</text>
+          </view>
         </view>
       </view>
     </view>
@@ -226,6 +233,16 @@ import { onLoad } from "@dcloudio/uni-app";
 import UniIcons from "@/uni_modules/uni-icons/components/uni-icons/uni-icons.vue";
 import { fetchProductDetail } from "@/api/product.js";
 import { addCartItem } from "@/api/cart.js";
+import {
+  buildDefaultSelectedSpecs,
+  buildSpecDimensions,
+  findSkuBySpecs,
+  formatSelectedSpecsText,
+  getPathMap,
+  isOptionDisabled,
+  resolveSpecKeys,
+  sanitizeSelectedSpecs,
+} from "@/utils/sku-selector.js";
 import {
   DS_DETAIL_ACTION_BAR_HEIGHT,
   DS_DETAIL_CONTENT_BLOCK_HEIGHT,
@@ -346,12 +363,25 @@ const bottomSpacerHeight = computed(() => {
 
 const specDimensions = computed(() => buildSpecDimensions(product.value));
 
-const selectedSku = computed(() => findSkuBySpecs(product.value, selectedSpecs.value));
+/** 有货 SKU 的规格值路径图；商品或库存变化时自动重建 */
+const skuPathMap = computed(() => getPathMap(product.value));
+
+const selectedSku = computed(() =>
+  findSkuBySpecs(product.value, selectedSpecs.value)
+);
 
 const canConfirmSku = computed(() => {
   if (!selectedSku.value) return false;
   return selectedSku.value.stock > 0;
 });
+
+/** 底部展示：当前已选规格组合文本 */
+const selectedSpecsText = computed(() =>
+  formatSelectedSpecsText(
+    selectedSpecs.value,
+    resolveSpecKeys(product.value)
+  )
+);
 
 const skuPanelThumb = computed(() => {
   if (selectedSku.value?.images?.length) {
@@ -410,118 +440,6 @@ function formatPrice(cents) {
   return parts.join(".");
 }
 
-// ========== SKU 规格选择（内联 Mock 逻辑，避免外部模块依赖）==========
-
-function resolveSpecKeys(detail) {
-  const fromProduct = Array.isArray(detail?.attribute_keys)
-    ? detail.attribute_keys.filter(Boolean)
-    : [];
-  if (fromProduct.length > 0) return fromProduct;
-
-  const skus = Array.isArray(detail?.skus) ? detail.skus : [];
-  const keys = [];
-  const keySet = new Set();
-  skus.forEach((sku) => {
-    Object.keys(sku.attributes || {}).forEach((key) => {
-      if (!keySet.has(key)) {
-        keySet.add(key);
-        keys.push(key);
-      }
-    });
-  });
-  return keys;
-}
-
-function buildSpecDimensions(detail) {
-  if (!detail) return [];
-  const keys = resolveSpecKeys(detail);
-  const skus = Array.isArray(detail.skus) ? detail.skus : [];
-
-  return keys.map((key) => {
-    const valueSet = new Set();
-    skus.forEach((sku) => {
-      const value = sku.attributes?.[key];
-      if (value != null && value !== "") {
-        valueSet.add(String(value));
-      }
-    });
-    return {
-      key,
-      values: Array.from(valueSet).map((value) => ({ name: value, value })),
-    };
-  });
-}
-
-function findSkuBySpecs(detail, specs) {
-  if (!detail) return null;
-  const keys = resolveSpecKeys(detail);
-  const skus = Array.isArray(detail.skus) ? detail.skus : [];
-
-  if (keys.length === 0) {
-    return skus.find((sku) => Number(sku.stock) > 0) || skus[0] || null;
-  }
-
-  const allSelected = keys.every((key) => {
-    const value = specs[key];
-    return value != null && value !== "";
-  });
-  if (!allSelected) return null;
-
-  return (
-    skus.find((sku) =>
-      keys.every((key) => sku.attributes?.[key] === specs[key])
-    ) || null
-  );
-}
-
-/** 按钮可点：存在 stock>0 且与已选规格兼容的 SKU */
-function isSpecOptionAvailable(detail, selectedSpecs, specKey, specValue) {
-  const skus = Array.isArray(detail?.skus) ? detail.skus : [];
-  const keys = resolveSpecKeys(detail);
-
-  return skus.some((sku) => {
-    const attrs = sku.attributes || {};
-    if (attrs[specKey] !== specValue) return false;
-    if (Number(sku.stock) <= 0) return false;
-    for (const key of keys) {
-      if (key === specKey) continue;
-      const selected = selectedSpecs[key];
-      if (selected && attrs[key] !== selected) return false;
-    }
-    return true;
-  });
-}
-
-function sanitizeSelectedSpecs(detail, specs) {
-  const next = { ...specs };
-  resolveSpecKeys(detail).forEach((key) => {
-    const value = next[key];
-    if (!value || !isSpecOptionAvailable(detail, next, key, value)) {
-      delete next[key];
-    }
-  });
-  return next;
-}
-
-/** Mock：自动选中第一个有库存的 SKU 对应规格 */
-function mockSelectSku() {
-  const detail = product.value;
-  if (!detail) return;
-
-  const skus = Array.isArray(detail.skus) ? detail.skus : [];
-  const firstAvailable = skus.find((sku) => Number(sku.stock) > 0);
-  if (!firstAvailable) return;
-
-  const specs = {};
-  resolveSpecKeys(detail).forEach((key) => {
-    const value = firstAvailable.attributes?.[key];
-    if (value != null && value !== "") {
-      specs[key] = String(value);
-    }
-  });
-  selectedSpecs.value = specs;
-}
-
 function buildContentBlocks(detail) {
   if (!detail) return [];
   const blocks = [];
@@ -560,26 +478,43 @@ function isSpecSelected(key, value) {
 }
 
 /**
- * 按钮是否禁用：仅当「当前已选 + 该候选值」下不存在 stock>0 的 SKU 时禁用
- * 注意：未选满全部维度时也可点击，不要求一次性选齐
+ * 路径依赖禁用：已选规格 + 候选值 拼不出有货 SKU 则禁用
+ * （库存为 0 或组合不存在都会走 getPathMap / isOptionDisabled）
  */
 function isSpecDisabled(key, value) {
   if (!product.value) return true;
-  return !isSpecOptionAvailable(
+  return isOptionDisabled(
     product.value,
     selectedSpecs.value,
     key,
-    value
+    value,
+    skuPathMap.value
   );
 }
 
+/**
+ * 同组单选；再次点击已选项可取消，从而触发其他维度选项动态恢复
+ */
 function onSpecSelect(key, value) {
+  // 取消当前维度选择 → 其他维度重新计算可达路径
+  if (isSpecSelected(key, value)) {
+    const next = { ...selectedSpecs.value };
+    delete next[key];
+    selectedSpecs.value = next;
+    return;
+  }
+
   if (isSpecDisabled(key, value)) return;
-  // 更新选中项并联动清理不兼容的已选规格
-  selectedSpecs.value = sanitizeSelectedSpecs(product.value, {
-    ...selectedSpecs.value,
-    [key]: value,
-  });
+
+  // 选中后清理与之互斥的已选规格（联动）
+  selectedSpecs.value = sanitizeSelectedSpecs(
+    product.value,
+    {
+      ...selectedSpecs.value,
+      [key]: value,
+    },
+    skuPathMap.value
+  );
 }
 
 function onScroll(event) {
@@ -640,8 +575,8 @@ function openSkuPanel(action) {
   skuPanelLoadingTimer = setTimeout(() => {
     skuPanelLoading.value = false;
     skuPanelLoadingTimer = null;
-    // 打开面板后预选第一个有货 SKU，让价格/库存立即展示
-    mockSelectSku();
+    // 打开面板后按「路径可达」预选有货规格，价格/库存立即展示
+    selectedSpecs.value = buildDefaultSelectedSpecs(product.value);
   }, SKU_PANEL_LOADING_MS);
 }
 
@@ -1150,6 +1085,8 @@ onLoad((options) => {
 
 .sku-spec__chip--disabled {
   opacity: 0.4;
+  background-color: $ds-surface-container;
+  pointer-events: none;
 }
 
 .sku-spec__chip-text {
@@ -1167,8 +1104,48 @@ onLoad((options) => {
   color: $ds-outline;
 }
 
+.sku-panel__footer {
+  flex-shrink: 0;
+  padding-top: $ds-gutter-x;
+  border-top: 1px solid $ds-outline-variant;
+}
+
+.sku-panel__selection {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 $ds-container-padding;
+  margin-bottom: 8px;
+}
+
+.sku-panel__selection-label {
+  flex-shrink: 0;
+  font-size: $ds-font-label-sm-size;
+  line-height: $ds-font-label-sm-line-height;
+  color: $ds-on-surface-variant;
+}
+
+.sku-panel__selection-text {
+  flex: 1;
+  min-width: 0;
+  font-size: $ds-font-label-sm-size;
+  line-height: $ds-font-label-sm-line-height;
+  color: $ds-on-surface;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sku-panel__selection-price {
+  flex-shrink: 0;
+  font-size: $ds-font-category-size;
+  font-weight: $ds-font-category-active-weight;
+  color: $ds-secondary-container;
+}
+
 .sku-panel__confirm {
-  margin: $ds-container-padding;
+  margin: 0 $ds-container-padding $ds-container-padding;
   height: $ds-detail-action-btn-height;
   border-radius: $ds-rounded-default;
   background-color: $ds-secondary-container;

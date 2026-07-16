@@ -16,9 +16,13 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'https://admin.jinxinhua.cn',
+        // 本地联调：直连本机后端（默认 3000），避免 hosts 把域名指到 127.0.0.1:443
+        target: 'http://localhost:3000',
         changeOrigin: true,
-        secure: true,
+        // 管理后台走 B 端路由（Host 为 localhost 时需显式声明）
+        headers: {
+          'X-Admin-Host': '1',
+        },
       },
     },
   },

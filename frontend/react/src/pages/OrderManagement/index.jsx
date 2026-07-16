@@ -7,6 +7,7 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Select,
   Space,
   Spin,
   Table,
@@ -15,12 +16,19 @@ import {
 } from 'antd'
 import dayjs from 'dayjs'
 import PageLayout from '../../components/PageLayout'
-import { getOrderList, shipOrder, updateOrderStatus } from '../../services/order'
-import { ORDER_STATUS, getStatusDisplay } from '../../utils/orderStatus'
+import { getOrderList, shipOrder, updateOrderStatus, confirmDelivery } from '../../services/order'
+import { getShippers } from '../../services/shipper'
+import {
+  ORDER_STATUS,
+  getStatusDisplay,
+  normalizeOrderStatus,
+} from '../../utils/orderStatus'
 import styles from './index.module.css'
 
 const PAGE_SIZE = 20
 const CARD_FILTER_ALL = 'all'
+/** 自行配送 express_way */
+const EXPRESS_WAY_SELF = 1
 
 const TONE_CLASS_MAP = {
   pending: styles.tonePending,
@@ -127,20 +135,44 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
 
   const [shipOpen, setShipOpen] = useState(false)
   const [shippingRecord, setShippingRecord] = useState(null)
+  const [shipperCode, setShipperCode] = useState(undefined)
   const [trackingNo, setTrackingNo] = useState('')
+  const [customerName, setCustomerName] = useState('')
+  const [shipDate, setShipDate] = useState(null)
   const [shipSubmitting, setShipSubmitting] = useState(false)
 
   const [waybillOpen, setWaybillOpen] = useState(false)
   const [waybillOrder, setWaybillOrder] = useState(null)
+  const [shipperOptions, setShipperOptions] = useState([])
 
   const todayLabel = useMemo(() => dayjs().format('YYYY-MM-DD'), [])
+
+  const selectedShipper = useMemo(
+    () => shipperOptions.find((item) => item.code === shipperCode),
+    [shipperOptions, shipperCode],
+  )
+  const shipperNeedsCustomerName = Boolean(selectedShipper?.requireCustomerName)
+
+  useEffect(() => {
+    let cancelled = false
+    getShippers()
+      .then((list) => {
+        if (!cancelled) setShipperOptions(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {
+        if (!cancelled) setShipperOptions([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const fetchStats = useCallback(async () => {
     setStatsLoading(true)
     try {
       const [allRes, pendingRes, refundingRes] = await Promise.all([
         getOrderList({ page: 1, pageSize: 1 }),
-        getOrderList({ status: ORDER_STATUS.PAID, page: 1, pageSize: 1 }),
+        getOrderList({ status: ORDER_STATUS.PENDING_SHIP, page: 1, pageSize: 1 }),
         getOrderList({ status: ORDER_STATUS.REFUNDING, page: 1, pageSize: 1 }),
       ])
       setStats({
@@ -174,7 +206,7 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
       try {
         const [allRes, pendingRes, refundingRes] = await Promise.all([
           getOrderList({ page: 1, pageSize: 1 }),
-          getOrderList({ status: ORDER_STATUS.PAID, page: 1, pageSize: 1 }),
+          getOrderList({ status: ORDER_STATUS.PENDING_SHIP, page: 1, pageSize: 1 }),
           getOrderList({ status: ORDER_STATUS.REFUNDING, page: 1, pageSize: 1 }),
         ])
         if (!cancelled) {
@@ -272,25 +304,56 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
 
   const openShipModal = (record) => {
     setShippingRecord(record)
+    setShipperCode(undefined)
     setTrackingNo('')
+    setCustomerName('')
+    setShipDate(null)
     setShipOpen(true)
   }
 
   const handleShipSubmit = async () => {
-    if (!trackingNo.trim()) {
-      message.warning('请填写快递单号')
-      return
+    const isSelf = Number(shippingRecord?.express_way) === EXPRESS_WAY_SELF
+    if (isSelf) {
+      if (!shipDate) {
+        message.warning('请选择预计送达日期')
+        return
+      }
+    } else {
+      if (!shipperCode) {
+        message.warning('请选择快递公司')
+        return
+      }
+      if (!trackingNo.trim()) {
+        message.warning('请填写快递单号')
+        return
+      }
+      if (shipperNeedsCustomerName && !customerName.trim()) {
+        message.warning('该快递需填写寄件人手机尾号')
+        return
+      }
     }
     setShipSubmitting(true)
     try {
-      await shipOrder(shippingRecord.id, {
-        express_company: '其他快递',
-        tracking_no: trackingNo.trim(),
-      })
-      message.success('发货成功')
+      if (isSelf) {
+        await shipOrder(shippingRecord.id, {
+          ship_time: shipDate.format('YYYY-MM-DD'),
+        })
+      } else {
+        await shipOrder(shippingRecord.id, {
+          shipper_code: shipperCode,
+          tracking_no: trackingNo.trim(),
+          ...(shipperNeedsCustomerName
+            ? { customer_name: customerName.trim() }
+            : {}),
+        })
+      }
+      message.success(isSelf ? '排期成功' : '发货成功')
       setShipOpen(false)
       setShippingRecord(null)
+      setShipperCode(undefined)
       setTrackingNo('')
+      setCustomerName('')
+      setShipDate(null)
       await refreshAll()
     } catch {
       // 错误已由 request 拦截器提示
@@ -303,6 +366,16 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
     try {
       await updateOrderStatus(record.id, ORDER_STATUS.REFUNDED)
       message.success('退款处理完成')
+      await refreshAll()
+    } catch {
+      // 错误已由 request 拦截器提示
+    }
+  }
+
+  const handleConfirmDelivery = async (record) => {
+    try {
+      await confirmDelivery(record.id)
+      message.success('已确认配送完成')
       await refreshAll()
     } catch {
       // 错误已由 request 拦截器提示
@@ -396,14 +469,15 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
       fixed: 'right',
       render: (_, record) => {
         const actions = []
+        const status = normalizeOrderStatus(record.status)
 
-        if (record.status === ORDER_STATUS.PAID) {
+        if (status === ORDER_STATUS.PENDING_SHIP) {
           actions.push(
             <Button key="ship" type="link" className={styles.actionLink} onClick={() => openShipModal(record)}>
               去发货
             </Button>,
           )
-        } else if (record.status === ORDER_STATUS.REFUNDING) {
+        } else if (status === ORDER_STATUS.REFUNDING) {
           actions.push(
             <Popconfirm
               key="refund"
@@ -419,17 +493,34 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
               </Button>
             </Popconfirm>,
           )
-        } else if (record.status === ORDER_STATUS.SHIPPED) {
-          actions.push(
-            <Button
-              key="waybill"
-              type="link"
-              className={styles.actionLink}
-              onClick={() => openWaybillModal(record)}
-            >
-              查看运单信息
-            </Button>,
-          )
+        } else if (status === ORDER_STATUS.PENDING_RECEIVE) {
+          if (Number(record.express_way) === EXPRESS_WAY_SELF) {
+            actions.push(
+              <Popconfirm
+                key="confirm-delivery"
+                title="确认配送已完成？"
+                description="确认后订单将标记为已完成。"
+                okText="确认完成"
+                cancelText="取消"
+                onConfirm={() => handleConfirmDelivery(record)}
+              >
+                <Button type="link" className={styles.actionLink}>
+                  确认配送完成
+                </Button>
+              </Popconfirm>,
+            )
+          } else {
+            actions.push(
+              <Button
+                key="waybill"
+                type="link"
+                className={styles.actionLink}
+                onClick={() => openWaybillModal(record)}
+              >
+                查看运单信息
+              </Button>,
+            )
+          }
         } else {
           actions.push(
             <Button key="view" type="link" className={styles.actionLink} onClick={() => openDetail(record)}>
@@ -460,8 +551,8 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
               label="待发货"
               value={stats.pendingShip}
               clickable
-              active={activeCard === ORDER_STATUS.PAID}
-              onClick={() => handleStatusCardClick(ORDER_STATUS.PAID)}
+              active={activeCard === ORDER_STATUS.PENDING_SHIP}
+              onClick={() => handleStatusCardClick(ORDER_STATUS.PENDING_SHIP)}
             />
             <StatCard
               label="退款中"
@@ -552,28 +643,69 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
       </div>
 
       <Modal
-        title="发货"
+        title={Number(shippingRecord?.express_way) === EXPRESS_WAY_SELF ? '排期配送' : '发货'}
         open={shipOpen}
         onCancel={() => {
           setShipOpen(false)
           setShippingRecord(null)
+          setShipperCode(undefined)
           setTrackingNo('')
+          setCustomerName('')
+          setShipDate(null)
         }}
         onOk={handleShipSubmit}
         confirmLoading={shipSubmitting}
-        okText="确认发货"
+        okText={Number(shippingRecord?.express_way) === EXPRESS_WAY_SELF ? '确认排期' : '确认发货'}
         destroyOnClose
       >
         <p>订单号：{shippingRecord?.order_no}</p>
-        <div className={styles.filterItem}>
-          <span className={styles.filterLabel}>快递单号</span>
-          <Input
-            placeholder="请输入快递单号"
-            value={trackingNo}
-            onChange={(event) => setTrackingNo(event.target.value)}
-            onPressEnter={handleShipSubmit}
-          />
-        </div>
+        {Number(shippingRecord?.express_way) === EXPRESS_WAY_SELF ? (
+          <div className={styles.filterItem}>
+            <span className={styles.filterLabel}>预计送达</span>
+            <DatePicker
+              style={{ width: '100%' }}
+              value={shipDate}
+              onChange={setShipDate}
+              placeholder="选择预计送达日期"
+            />
+          </div>
+        ) : (
+          <>
+            <div className={styles.filterItem}>
+              <span className={styles.filterLabel}>快递公司</span>
+              <Select
+                style={{ width: '100%' }}
+                placeholder="请选择快递公司"
+                value={shipperCode}
+                onChange={setShipperCode}
+                options={shipperOptions.map((item) => ({
+                  label: item.name,
+                  value: item.code,
+                }))}
+              />
+            </div>
+            <div className={styles.filterItem}>
+              <span className={styles.filterLabel}>快递单号</span>
+              <Input
+                placeholder="请输入快递单号"
+                value={trackingNo}
+                onChange={(event) => setTrackingNo(event.target.value)}
+                onPressEnter={handleShipSubmit}
+              />
+            </div>
+            {shipperNeedsCustomerName ? (
+              <div className={styles.filterItem}>
+                <span className={styles.filterLabel}>手机尾号</span>
+                <Input
+                  placeholder="寄件人手机后 4 位"
+                  value={customerName}
+                  maxLength={4}
+                  onChange={(event) => setCustomerName(event.target.value)}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
       </Modal>
 
       <Modal

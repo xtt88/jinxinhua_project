@@ -55,8 +55,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const activeTabScrollId = common_vendor.ref("order-tab-all");
     const statusFilters = common_vendor.ref([]);
     const draftStatusFilters = common_vendor.ref([]);
-    const manageMode = common_vendor.ref(false);
-    const selectedOrderIds = common_vendor.ref([]);
     const filterVisible = common_vendor.ref(false);
     const addingCartOrderId = common_vendor.ref(null);
     const scrollTop = common_vendor.ref(0);
@@ -130,16 +128,16 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       });
     }
     function statusClass(status = null) {
-      const value = Number(status);
-      if (value === 3)
+      const value = utils_services_order.normalizeOrderStatus(status);
+      if (value === utils_services_order.OrderStatus.COMPLETED)
         return "order-card__status--success";
-      if (value === 2 || value === 1)
+      if (value === utils_services_order.OrderStatus.PENDING_SHIP || value === utils_services_order.OrderStatus.PENDING_RECEIVE) {
         return "order-card__status--primary";
-      if (value === 4)
+      }
+      if (value === utils_services_order.OrderStatus.CANCELLED || value === utils_services_order.OrderStatus.REFUNDING || value === utils_services_order.OrderStatus.REFUNDED) {
         return "order-card__status--muted";
-      if (value === 5 || value === 6)
-        return "order-card__status--muted";
-      if (value === 0)
+      }
+      if (value === utils_services_order.OrderStatus.PENDING_PAY)
         return "order-card__status--warning";
       return "";
     }
@@ -218,6 +216,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       runDebounced(() => {
         activeTabKey.value = key;
         activeTabScrollId.value = `order-tab-${key}`;
+        statusFilters.value = [];
         loadOrders(new common_vendor.UTSJSONObject({ reset: true }));
       });
     }
@@ -231,17 +230,19 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       filterVisible.value = false;
     }
     function isDraftFilterSelected(value = null) {
-      return draftStatusFilters.value.includes(Number(value));
+      return draftStatusFilters.value.includes(utils_services_order.normalizeOrderStatus(value));
     }
     function toggleDraftFilter(value = null) {
-      const num = Number(value);
-      const index = draftStatusFilters.value.indexOf(num);
+      const status = utils_services_order.normalizeOrderStatus(value);
+      if (!status)
+        return null;
+      const index = draftStatusFilters.value.indexOf(status);
       if (index >= 0) {
         draftStatusFilters.value = draftStatusFilters.value.filter((row) => {
-          return row !== num;
+          return row !== status;
         });
       } else {
-        draftStatusFilters.value = [...draftStatusFilters.value, num];
+        draftStatusFilters.value = [...draftStatusFilters.value, status];
       }
     }
     function resetDraftFilters() {
@@ -250,31 +251,13 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     function confirmFilters() {
       runDebounced(() => {
         statusFilters.value = [...draftStatusFilters.value];
+        if (statusFilters.value.length > 0) {
+          activeTabKey.value = "all";
+          activeTabScrollId.value = "order-tab-all";
+        }
         filterVisible.value = false;
         loadOrders(new common_vendor.UTSJSONObject({ reset: true }));
       });
-    }
-    function onManageTap() {
-      runDebounced(() => {
-        manageMode.value = !manageMode.value;
-        if (!manageMode.value) {
-          selectedOrderIds.value = [];
-        }
-      });
-    }
-    function isOrderSelected(order = null) {
-      return selectedOrderIds.value.includes(order.id);
-    }
-    function onOrderCheckTap(order = null) {
-      const ids = selectedOrderIds.value;
-      const index = ids.indexOf(order.id);
-      if (index >= 0) {
-        selectedOrderIds.value = ids.filter((id) => {
-          return id !== order.id;
-        });
-      } else {
-        selectedOrderIds.value = [...ids, order.id];
-      }
     }
     function isAddCartDisabled(order = null) {
       return addingCartOrderId.value === order.id || !order.product_id;
@@ -362,73 +345,54 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
           class: "data-v-17a44f9d"
         }),
         h: common_vendor.o(onFilterTap, "a8"),
-        i: common_vendor.p({
-          type: "gear",
-          size: 16,
-          color: common_vendor.unref(iconMutedColor),
-          class: "data-v-17a44f9d"
-        }),
-        j: common_vendor.t(manageMode.value ? "完成" : "管理"),
-        k: common_vendor.o(onManageTap, "8f"),
-        l: common_vendor.t(totalCount.value),
-        m: pageLoading.value && orders.value.length === 0
+        i: common_vendor.t(totalCount.value),
+        j: pageLoading.value && orders.value.length === 0
       }, pageLoading.value && orders.value.length === 0 ? {} : orders.value.length === 0 ? {} : common_vendor.e({
-        o: useVirtualList.value
+        l: useVirtualList.value
       }, useVirtualList.value ? {
-        p: topSpacerHeight.value + "px"
+        m: topSpacerHeight.value + "px"
       } : {}, {
-        q: common_vendor.f(displayOrders.value, (order, k0, i0) => {
-          return common_vendor.e(manageMode.value ? common_vendor.e({
-            a: isOrderSelected(order)
-          }, isOrderSelected(order) ? {} : {}, {
-            b: isOrderSelected(order) ? 1 : "",
-            c: common_vendor.o(($event) => {
-              return onOrderCheckTap(order);
-            }, order.id)
-          }) : {}, {
-            d: common_vendor.t(order.product_title),
-            e: common_vendor.t(common_vendor.unref(utils_services_order.getOrderStatusLabel)(order.status)),
-            f: common_vendor.n(statusClass(order.status)),
-            g: order.cover_img || common_vendor.unref(defaultPlaceholder),
-            h: common_vendor.t(order.sku_text),
-            i: common_vendor.t(order.quantity),
-            j: common_vendor.t(formatPrice(order.unit_price))
-          }, !manageMode.value ? {
-            k: isAddCartDisabled(order) ? 1 : "",
-            l: common_vendor.o(($event) => {
+        n: common_vendor.f(displayOrders.value, (order, k0, i0) => {
+          return {
+            a: common_vendor.t(order.product_title),
+            b: common_vendor.t(common_vendor.unref(utils_services_order.getOrderStatusLabel)(order.status)),
+            c: common_vendor.n(statusClass(order.status)),
+            d: order.cover_img || common_vendor.unref(defaultPlaceholder),
+            e: common_vendor.t(order.sku_text),
+            f: common_vendor.t(order.quantity),
+            g: common_vendor.t(formatPrice(order.unit_price)),
+            h: isAddCartDisabled(order) ? 1 : "",
+            i: common_vendor.o(($event) => {
               return onAddToCart(order);
             }, order.id),
-            m: common_vendor.o(($event) => {
+            j: common_vendor.o(($event) => {
               return onBuyAgain(order);
-            }, order.id)
-          } : {}, {
-            n: order.id
-          });
+            }, order.id),
+            k: order.id
+          };
         }),
-        r: manageMode.value,
-        s: !manageMode.value,
-        t: useVirtualList.value
+        o: useVirtualList.value
       }, useVirtualList.value ? {
-        v: bottomSpacerHeight.value + "px"
+        p: bottomSpacerHeight.value + "px"
       } : {}, {
-        w: loadingMore.value
+        q: loadingMore.value
       }, loadingMore.value ? {} : !hasMore.value && orders.value.length > 0 ? {} : {}, {
-        x: !hasMore.value && orders.value.length > 0,
-        y: common_vendor.o(onScroll, "c5"),
-        z: common_vendor.o(onScrollToLower, "18")
+        r: !hasMore.value && orders.value.length > 0,
+        s: common_vendor.o(onScroll, "28"),
+        t: common_vendor.o(onScrollToLower, "66")
       }), {
-        n: orders.value.length === 0,
-        A: listLoading.value && orders.value.length > 0
+        k: orders.value.length === 0,
+        v: listLoading.value && orders.value.length > 0
       }, listLoading.value && orders.value.length > 0 ? {
-        B: common_vendor.o(() => {
-        }, "0d"),
-        C: common_vendor.o(() => {
-        }, "e8")
+        w: common_vendor.o(() => {
+        }, "78"),
+        x: common_vendor.o(() => {
+        }, "1c")
       } : {}, {
-        D: common_vendor.s(bodyStyle.value),
-        E: filterVisible.value
+        y: common_vendor.s(bodyStyle.value),
+        z: filterVisible.value
       }, filterVisible.value ? {
-        F: common_vendor.f(common_vendor.unref(filterOptions), (option, k0, i0) => {
+        A: common_vendor.f(common_vendor.unref(filterOptions), (option, k0, i0) => {
           return {
             a: common_vendor.t(option.label),
             b: isDraftFilterSelected(option.value) ? 1 : "",
@@ -439,23 +403,23 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             }, option.value)
           };
         }),
-        G: common_vendor.o(resetDraftFilters, "bc"),
-        H: common_vendor.o(confirmFilters, "9a"),
-        I: common_vendor.o(() => {
-        }, "5c"),
-        J: common_vendor.s(filterMaskStyle.value),
-        K: common_vendor.o(closeFilterPanel, "e6")
+        B: common_vendor.o(resetDraftFilters, "3d"),
+        C: common_vendor.o(confirmFilters, "99"),
+        D: common_vendor.o(() => {
+        }, "5e"),
+        E: common_vendor.s(filterMaskStyle.value),
+        F: common_vendor.o(closeFilterPanel, "18")
       } : {}, {
-        L: addingCartOrderId.value
+        G: addingCartOrderId.value
       }, addingCartOrderId.value ? {
-        M: common_vendor.o(() => {
-        }, "fc"),
-        N: common_vendor.o(() => {
-        }, "07")
+        H: common_vendor.o(() => {
+        }, "40"),
+        I: common_vendor.o(() => {
+        }, "ab")
       } : {}, {
-        O: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
-        P: `${_ctx.u_s_b_h}px`,
-        Q: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
+        J: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
+        K: `${_ctx.u_s_b_h}px`,
+        L: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
       });
       return __returned__;
     };

@@ -199,27 +199,6 @@ page .order-card__head.data-v-17a44f9d {
   gap: 8px;
   margin-bottom: 12px;
 }
-page .order-card__checkbox.data-v-17a44f9d {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  border: 1.5px solid #c1c6d7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-page .order-card__checkbox--checked.data-v-17a44f9d {
-  border-color: #0058bc;
-  background-color: #0058bc;
-}
-page .order-card__checkbox-dot.data-v-17a44f9d {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background-color: #ffffff;
-}
 page .order-card__title.data-v-17a44f9d {
   flex: 1;
   min-width: 0;

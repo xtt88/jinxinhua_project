@@ -479,3 +479,84 @@ export async function deleteSku(id) {
 // [已清空] 后端接口已就绪，请替换为真实请求
 // 真实接口：GET /api/products/:productId/skus
 export const MOCK_SKUS = []
+
+/**
+ * 获取某商品下的 SKU 列表
+ * @param {number | string} productId
+ */
+export async function listSkusByProduct(productId) {
+  if (USE_MOCK) {
+    await mockDelay()
+    return loadMockSkus().filter((item) => item.product_id === Number(productId))
+  }
+  return request.get(`/api/products/${productId}/skus`)
+}
+
+/**
+ * B 端 SKU 分页列表
+ * @param {{ keyword?: string, status?: number|string, product_id?: number, page?: number, pageSize?: number }} params
+ */
+export async function getSkuList(params = {}) {
+  if (USE_MOCK) {
+    await mockDelay()
+    let list = loadMockSkus()
+    if (params.keyword) {
+      const kw = String(params.keyword).trim().toLowerCase()
+      list = list.filter(
+        (item) =>
+          String(item.sku_code || '').toLowerCase().includes(kw) ||
+          String(item.product_name || '').toLowerCase().includes(kw),
+      )
+    }
+    if (params.status !== undefined && params.status !== '') {
+      list = list.filter((item) => Number(item.status) === Number(params.status))
+    }
+    const page = Number(params.page) || 1
+    const pageSize = Number(params.pageSize) || 20
+    const start = (page - 1) * pageSize
+    return {
+      list: list.slice(start, start + pageSize),
+      total: list.length,
+      page,
+      pageSize,
+    }
+  }
+  return request.get('/api/skus', { params })
+}
+
+/**
+ * 批量删除商品
+ * @param {{ ids: number[], cascade?: boolean }} payload
+ */
+export async function batchDeleteProducts(payload) {
+  if (USE_MOCK) {
+    await mockDelay()
+    const ids = new Set((payload.ids || []).map(Number))
+    const products = loadMockProducts().filter((item) => !ids.has(item.id))
+    saveMockProducts(products)
+    return { successIds: [...ids], failed: [] }
+  }
+  return request.post('/api/products/batch-delete', payload)
+}
+
+/**
+ * 下载批量导入模板
+ * @param {number} categoryId
+ */
+export async function downloadImportTemplate(categoryId) {
+  return request.get('/api/products/batch-import/template', {
+    params: { category_id: categoryId },
+    responseType: 'blob',
+  })
+}
+
+/**
+ * 批量导入商品
+ * @param {{ categoryId: number, file: File }} payload
+ */
+export async function batchImportProducts({ categoryId, file }) {
+  const formData = new FormData()
+  formData.append('category_id', String(categoryId))
+  formData.append('file', file)
+  return request.post('/api/products/batch-import', formData)
+}

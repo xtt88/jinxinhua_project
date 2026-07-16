@@ -110,6 +110,34 @@ function batchUpdateCartSelection(items) {
   utils_mock_tradeStorage.saveMockCart(cartItems);
   return Promise.resolve(null);
 }
+function updateCartQuantity(id, quantity) {
+  const qty = Number(quantity);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return Promise.reject(new Error("数量必须为正整数"));
+  }
+  const cartItems = utils_mock_tradeStorage.loadMockCart();
+  const item = cartItems.find((row) => row.id === id);
+  if (!item) {
+    return Promise.reject(new Error("购物车项不存在"));
+  }
+  item.quantity = qty;
+  item.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+  utils_mock_tradeStorage.saveMockCart(cartItems);
+  return Promise.resolve({
+    id: item.id,
+    product_id: item.product_id,
+    quantity: item.quantity
+  });
+}
+function deleteCartItem(id) {
+  const cartItems = utils_mock_tradeStorage.loadMockCart();
+  const index = cartItems.findIndex((item) => item.id === id);
+  if (index >= 0) {
+    cartItems.splice(index, 1);
+    utils_mock_tradeStorage.saveMockCart(cartItems);
+  }
+  return Promise.resolve(null);
+}
 async function batchDeleteCartItems(ids) {
   const cartItems = utils_mock_tradeStorage.loadMockCart();
   const idSet = new Set((Array.isArray(ids) ? ids : []).map(Number));
@@ -165,6 +193,8 @@ async function addCartItem(payload) {
 exports.addCartItem = addCartItem;
 exports.batchDeleteCartItems = batchDeleteCartItems;
 exports.batchUpdateCartSelection = batchUpdateCartSelection;
+exports.deleteCartItem = deleteCartItem;
 exports.fetchCartList = fetchCartList;
 exports.getCartItemStatus = getCartItemStatus;
 exports.resolveCoverImg = resolveCoverImg;
+exports.updateCartQuantity = updateCartQuantity;

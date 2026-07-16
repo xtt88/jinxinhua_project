@@ -1,6 +1,6 @@
 "use strict";
 const utils_request = require("../request.js");
-const utils_mock_tradeStorage = require("../mock/trade-storage.js");
+require("../mock/trade-storage.js");
 const utils_services_product = require("./product.js");
 const utils_services_cart = require("./cart.js");
 const ORDER_ADDRESS_SELECT_KEY = "order_confirm_selected_address_id";
@@ -28,54 +28,84 @@ function unwrap(res) {
   return body.data;
 }
 const OrderStatus = {
-  PENDING_PAYMENT: 0,
-  PAID: 1,
-  SHIPPED: 2,
-  COMPLETED: 3,
-  CANCELLED: 4,
-  REFUNDING: 5,
-  REFUNDED: 6
+  PENDING_PAY: "pending_pay",
+  PENDING_SHIP: "pending_ship",
+  PENDING_RECEIVE: "pending_receive",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+  REFUNDING: "refunding",
+  REFUNDED: "refunded"
 };
+const LEGACY_STATUS_MAP = {
+  0: OrderStatus.PENDING_PAY,
+  1: OrderStatus.PENDING_SHIP,
+  2: OrderStatus.PENDING_RECEIVE,
+  3: OrderStatus.COMPLETED,
+  4: OrderStatus.CANCELLED,
+  5: OrderStatus.REFUNDING,
+  6: OrderStatus.REFUNDED
+};
+function normalizeOrderStatus(status) {
+  if (status == null || status === "")
+    return "";
+  if (typeof status === "number" || /^\d+$/.test(String(status))) {
+    return LEGACY_STATUS_MAP[Number(status)] || "";
+  }
+  return String(status);
+}
 const ORDER_STATUS_TABS = [
   { key: "all", label: "全部", statuses: null },
   {
     key: "pending_payment",
     label: "待付款",
-    statuses: [OrderStatus.PENDING_PAYMENT]
+    statuses: [OrderStatus.PENDING_PAY]
   },
-  { key: "pending_ship", label: "待发货", statuses: [OrderStatus.PAID] },
-  { key: "pending_receive", label: "待收货", statuses: [OrderStatus.SHIPPED] },
+  {
+    key: "pending_ship",
+    label: "待发货",
+    statuses: [OrderStatus.PENDING_SHIP]
+  },
+  {
+    key: "pending_receive",
+    label: "待收货",
+    statuses: [OrderStatus.PENDING_RECEIVE]
+  },
   {
     key: "refund",
     label: "退款",
     statuses: [OrderStatus.REFUNDING, OrderStatus.REFUNDED]
   },
-  { key: "closed", label: "已关闭", statuses: [OrderStatus.CANCELLED] }
+  {
+    key: "closed",
+    label: "已关闭",
+    statuses: [OrderStatus.CANCELLED]
+  }
 ];
 const ORDER_FILTER_OPTIONS = [
-  { value: OrderStatus.PENDING_PAYMENT, label: "待付款" },
-  { value: OrderStatus.PAID, label: "待发货" },
-  { value: OrderStatus.SHIPPED, label: "待收货" },
+  { value: OrderStatus.PENDING_PAY, label: "待付款" },
+  { value: OrderStatus.PENDING_SHIP, label: "待发货" },
+  { value: OrderStatus.PENDING_RECEIVE, label: "待收货" },
   { value: OrderStatus.COMPLETED, label: "交易成功" },
   { value: OrderStatus.CANCELLED, label: "交易关闭" },
   { value: OrderStatus.REFUNDING, label: "退款中" },
   { value: OrderStatus.REFUNDED, label: "已退款" }
 ];
 function getOrderStatusLabel(status) {
-  switch (Number(status)) {
-    case OrderStatus.PENDING_PAYMENT:
+  switch (normalizeOrderStatus(status)) {
+    case OrderStatus.PENDING_PAY:
       return "待付款";
-    case OrderStatus.PAID:
+    case OrderStatus.PENDING_SHIP:
       return "待发货";
-    case OrderStatus.SHIPPED:
+    case OrderStatus.PENDING_RECEIVE:
       return "待收货";
     case OrderStatus.COMPLETED:
       return "交易成功";
     case OrderStatus.CANCELLED:
       return "交易关闭";
     case OrderStatus.REFUNDING:
+      return "退款中";
     case OrderStatus.REFUNDED:
-      return "退款";
+      return "已退款";
     default:
       return "未知";
   }
@@ -123,47 +153,60 @@ function normalizeOrderRow(raw) {
   const items = Array.isArray(raw.items) ? raw.items : [];
   const firstItem = items[0] || null;
   const snap = (firstItem == null ? void 0 : firstItem.product_snap) || null;
+  const status = normalizeOrderStatus(raw.status);
   return {
     ...raw,
+    status,
     items,
     first_item: firstItem,
     product_id: (firstItem == null ? void 0 : firstItem.product_id) || null,
-    product_title: resolveProductTitle(snap),
+    product_title: resolveProductTitle(snap) || raw.order_no || "订单",
     cover_img: resolveProductSnapCover(snap),
     sku_text: firstItem ? resolveSkuText(firstItem) : "",
     unit_price: (firstItem == null ? void 0 : firstItem.unit_price) ?? raw.pay_amount ?? raw.total_amount ?? 0,
     quantity: (firstItem == null ? void 0 : firstItem.quantity) ?? 1
   };
 }
-function filterOrders(list, { tabKey, statusFilters, keyword }) {
-  let result = [...list];
-  const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
-  if (tab == null ? void 0 : tab.statuses) {
-    result = result.filter((row) => tab.statuses.includes(Number(row.status)));
-  }
+function resolveListStatusQuery({ tabKey, statusFilters } = {}) {
+  var _a;
   if (Array.isArray(statusFilters) && statusFilters.length > 0) {
-    const set = new Set(statusFilters.map(Number));
-    result = result.filter((row) => set.has(Number(row.status)));
+    return statusFilters.map(normalizeOrderStatus).filter(Boolean).join(",");
   }
-  const kw = (keyword || "").trim().toLowerCase();
-  if (kw) {
-    result = result.filter((row) => {
-      const title = (row.product_title || "").toLowerCase();
-      const orderNo = (row.order_no || "").toLowerCase();
-      return title.includes(kw) || orderNo.includes(kw);
-    });
+  const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
+  if ((_a = tab == null ? void 0 : tab.statuses) == null ? void 0 : _a.length) {
+    return tab.statuses.join(",");
   }
-  return result;
+  return "";
 }
-function paginate(list, page, pageSize) {
-  const start = (page - 1) * pageSize;
-  const slice = list.slice(start, start + pageSize);
+async function fetchOrderList(params = {}) {
+  const page = Math.max(1, Number(params.page) || 1);
+  const pageSize = Math.min(20, Math.max(1, Number(params.pageSize) || 20));
+  const status = resolveListStatusQuery(params);
+  const keyword = (params.keyword || "").trim();
+  const query = { page, pageSize };
+  if (status) {
+    query.status = status;
+  }
+  if (keyword) {
+    query.keyword = keyword;
+  }
+  const data = await utils_request.request({
+    url: "/api/orders",
+    method: "GET",
+    data: query
+  }).then((res) => unwrap(res));
   return {
-    list: slice.map(normalizeOrderRow),
-    total: list.length,
-    page,
-    pageSize
+    list: ((data == null ? void 0 : data.list) || []).map(normalizeOrderRow),
+    total: Number(data == null ? void 0 : data.total) || 0,
+    page: Number(data == null ? void 0 : data.page) || page,
+    pageSize: Number(data == null ? void 0 : data.pageSize) || pageSize
   };
+}
+function fetchOrderDetail(id) {
+  return utils_request.request({
+    url: `/api/orders/${id}`,
+    method: "GET"
+  }).then((res) => normalizeOrderRow(unwrap(res)));
 }
 let addressCache = [];
 async function fetchAddressList() {
@@ -200,17 +243,6 @@ function resolveAddressById(addressId) {
 function resolveDefaultAddress() {
   return addressCache.find((row) => row.is_default) || addressCache[0] || null;
 }
-async function fetchOrderList(params = {}) {
-  const page = Math.max(1, Number(params.page) || 1);
-  const pageSize = Math.min(20, Math.max(1, Number(params.pageSize) || 20));
-  const tabKey = params.tabKey || "all";
-  const statusFilters = params.statusFilters || [];
-  const keyword = params.keyword || "";
-  await new Promise((resolve) => setTimeout(resolve, 280));
-  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
-  const filtered = filterOrders(mockOrders, { tabKey, statusFilters, keyword });
-  return paginate(filtered, page, pageSize);
-}
 const DEFAULT_SHOP = {
   id: 1,
   name: "精品3C数码馆"
@@ -233,9 +265,7 @@ function buildSkuLabel(sku) {
   return Object.entries(sku.attributes).map(([key, value]) => `${key}: ${value}`).join(" | ");
 }
 function normalizePreviewItemFromCart(cartItem) {
-  const originalUnitPrice = Number(cartItem.min_price) || 0;
-  const discountRate = 0.1;
-  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  const payUnitPrice = Number(cartItem.min_price) || 0;
   const quantity = Math.max(1, Number(cartItem.quantity) || 1);
   return {
     product_id: cartItem.product_id,
@@ -248,9 +278,9 @@ function normalizePreviewItemFromCart(cartItem) {
     }),
     cover_img: cartItem.cover_img || utils_services_cart.resolveCoverImg(cartItem) || "",
     sku_label: cartItem.sku_label || "",
-    original_unit_price: originalUnitPrice,
+    original_unit_price: payUnitPrice,
     pay_unit_price: payUnitPrice,
-    original_subtotal: originalUnitPrice * quantity,
+    original_subtotal: payUnitPrice * quantity,
     pay_subtotal: payUnitPrice * quantity
   };
 }
@@ -259,7 +289,7 @@ function buildPreviewResult(items, addressId, shippingHours = 1) {
   const totalAmount = items.reduce((sum, row) => sum + row.original_subtotal, 0);
   const paySubtotal = items.reduce((sum, row) => sum + row.pay_subtotal, 0);
   const payAmount = paySubtotal + freight;
-  const discount = totalAmount - paySubtotal;
+  const discount = Math.max(0, totalAmount - paySubtotal);
   const totalQuantity = items.reduce((sum, row) => sum + row.quantity, 0);
   const address = resolveAddressById(addressId) || resolveDefaultAddress();
   return {
@@ -309,9 +339,7 @@ async function fetchOrderPreviewFromCart(cartIds, addressId) {
   return buildPreviewResult(items, addressId, 1);
 }
 function normalizePreviewItem(product, sku, quantity) {
-  const originalUnitPrice = Number((sku == null ? void 0 : sku.price) ?? product.min_price) || 0;
-  const discountRate = 0.1;
-  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  const payUnitPrice = Number((sku == null ? void 0 : sku.price) ?? product.min_price) || 0;
   const coverImages = Array.isArray(sku == null ? void 0 : sku.images) && sku.images.length > 0 ? sku.images : Array.isArray(product.cover_images) && product.cover_images.length > 0 ? product.cover_images : Array.isArray(product.main_images) ? product.main_images : [];
   return {
     product_id: product.id,
@@ -323,9 +351,9 @@ function normalizePreviewItem(product, sku, quantity) {
     }),
     cover_img: coverImages[0] || "",
     sku_label: buildSkuLabel(sku),
-    original_unit_price: originalUnitPrice,
+    original_unit_price: payUnitPrice,
     pay_unit_price: payUnitPrice,
-    original_subtotal: originalUnitPrice * quantity,
+    original_subtotal: payUnitPrice * quantity,
     pay_subtotal: payUnitPrice * quantity
   };
 }
@@ -364,132 +392,61 @@ async function fetchOrderPreview(params = {}) {
   const shippingHours = Number(product.shipping_hours) || 1;
   return buildPreviewResult([item], addressId, shippingHours);
 }
-function findCartItemForOrderRow(cartItems, row) {
-  if (row.cart_id != null) {
-    return cartItems.find((item) => item.id === Number(row.cart_id)) || null;
-  }
-  const productId = Number(row.product_id);
-  const skuId = row.sku_id != null ? Number(row.sku_id) : null;
-  return cartItems.find(
-    (item) => item.product_id === productId && (item.sku_id ?? null) === (skuId ?? null)
-  ) || null;
-}
-function buildProductSnapFromSources(previewRow, cartItem) {
-  var _a;
-  if (!cartItem) {
-    const titleParts = (previewRow.title || "").split(" ");
-    return {
-      brand_name: titleParts[0] || "",
-      product_name: titleParts.slice(1).join(" ") || previewRow.title || "",
-      min_price: previewRow.pay_unit_price,
-      main_images: previewRow.cover_img ? [previewRow.cover_img] : [],
-      sku_label: previewRow.sku_label || ""
-    };
-  }
-  return {
-    brand_name: cartItem.brand_name || "",
-    product_name: cartItem.product_name || previewRow.title || "",
-    min_price: previewRow.pay_unit_price,
-    main_images: ((_a = cartItem.main_images) == null ? void 0 : _a.length) ? cartItem.main_images : previewRow.cover_img ? [previewRow.cover_img] : [],
-    sku_label: previewRow.sku_label || cartItem.sku_label || ""
-  };
-}
-function buildOrderPreviewFromPayloadItems(orderItems, addressId) {
-  const cartItems = utils_mock_tradeStorage.loadMockCart();
-  const matchedCartItems = orderItems.map((row) => {
-    const cartItem = findCartItemForOrderRow(cartItems, row);
-    if (!cartItem) {
-      throw new Error("订单商品必须来自购物车");
-    }
-    return cartItem;
-  });
-  return buildOrderPreviewFromCartItems(matchedCartItems, addressId);
-}
 async function createOrder(payload) {
-  var _a;
-  await new Promise((resolve) => setTimeout(resolve, 400));
   const items = Array.isArray(payload.items) ? payload.items : [];
   if (items.length === 0) {
     return Promise.reject(new Error("订单商品不能为空"));
   }
-  const orderItems = payload.items;
-  let preview;
-  let sourceCartItems = [];
-  try {
-    preview = buildOrderPreviewFromPayloadItems(
-      orderItems,
-      payload.address_id
-    );
-    sourceCartItems = orderItems.map(
-      (row) => findCartItemForOrderRow(utils_mock_tradeStorage.loadMockCart(), row)
-    );
-  } catch {
-    if (orderItems.length === 1 && !orderItems[0].cart_id) {
-      preview = await fetchOrderPreview({
-        product_id: orderItems[0].product_id,
-        sku_id: orderItems[0].sku_id,
-        quantity: orderItems[0].quantity,
-        address_id: payload.address_id
-      });
-    } else {
-      return Promise.reject(new Error("订单商品必须来自购物车"));
+  const order = await utils_request.request({
+    url: "/api/orders",
+    method: "POST",
+    data: {
+      address_id: payload.address_id ?? null,
+      address_snap: payload.address_snap ?? null,
+      remark: payload.remark ?? null,
+      items: items.map((row) => ({
+        product_id: row.product_id,
+        sku_id: row.sku_id,
+        quantity: row.quantity
+      }))
     }
-  }
-  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
-  const nextId = mockOrders.length > 0 ? Math.max(...mockOrders.map((row) => row.id)) + 1 : 1;
-  const order = {
-    id: nextId,
-    order_no: `JX${Date.now()}${String(nextId).padStart(3, "0")}`,
-    user_id: 1,
-    address_id: payload.address_id ?? ((_a = preview.address) == null ? void 0 : _a.id) ?? null,
-    address_snap: payload.address_snap || preview.address || null,
-    total_amount: preview.price.total_amount,
-    freight: preview.price.freight,
-    pay_amount: preview.price.pay_amount,
-    status: OrderStatus.PENDING_PAYMENT,
-    pay_time: null,
-    remark: payload.remark || null,
-    created_at: (/* @__PURE__ */ new Date()).toISOString(),
-    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-    items: preview.items.map((row, index) => ({
-      id: nextId * 10 + index,
-      order_id: nextId,
-      product_id: row.product_id,
-      quantity: row.quantity,
-      unit_price: row.pay_unit_price,
-      subtotal: row.pay_subtotal,
-      product_snap: buildProductSnapFromSources(row, sourceCartItems[index])
-    }))
-  };
-  mockOrders.unshift(order);
-  utils_mock_tradeStorage.saveMockOrders(mockOrders);
-  return order;
+  }).then((res) => unwrap(res));
+  return normalizeOrderRow(order);
 }
-async function payOrder(orderId) {
-  await new Promise((resolve) => setTimeout(resolve, 800));
-  const mockOrders = utils_mock_tradeStorage.loadMockOrders();
-  const order = mockOrders.find((row) => row.id === Number(orderId));
-  if (!order) {
-    return Promise.reject(new Error("订单不存在"));
+async function payOrder(orderId, orderNo) {
+  let resolvedOrderNo = orderNo ? String(orderNo) : "";
+  if (!resolvedOrderNo) {
+    const detail = await fetchOrderDetail(orderId);
+    resolvedOrderNo = detail.order_no;
   }
-  if (order.status !== OrderStatus.PENDING_PAYMENT) {
-    return Promise.reject(new Error("订单状态不可支付"));
+  if (!resolvedOrderNo) {
+    return Promise.reject(new Error("缺少订单号，无法模拟支付"));
   }
-  order.status = OrderStatus.PAID;
-  order.pay_time = (/* @__PURE__ */ new Date()).toISOString();
-  order.updated_at = order.pay_time;
-  order.wx_pay_no = `WX${Date.now()}`;
-  utils_mock_tradeStorage.saveMockOrders(mockOrders);
+  const res = await utils_request.request({
+    url: "/api/orders/pay-notify",
+    method: "POST",
+    skipAuth: true,
+    data: {
+      out_trade_no: resolvedOrderNo,
+      transaction_id: `TEST${Date.now()}`
+    }
+  });
+  const body = parseBody(res);
+  const ok = res.statusCode >= 200 && res.statusCode < 300 && (!body || body.code === "SUCCESS" || body.code === 0 || body.code === void 0);
+  if (!ok) {
+    const msg = (body == null ? void 0 : body.message) || (body == null ? void 0 : body.msg) || "模拟支付失败";
+    return Promise.reject(new Error(msg));
+  }
   return {
-    order_id: order.id,
-    order_no: order.order_no,
-    pay_amount: order.pay_amount,
-    status: order.status
+    order_id: Number(orderId),
+    order_no: resolvedOrderNo,
+    status: OrderStatus.PENDING_SHIP
   };
 }
 exports.ORDER_ADDRESS_SELECT_KEY = ORDER_ADDRESS_SELECT_KEY;
 exports.ORDER_FILTER_OPTIONS = ORDER_FILTER_OPTIONS;
 exports.ORDER_STATUS_TABS = ORDER_STATUS_TABS;
+exports.OrderStatus = OrderStatus;
 exports.buildFullAddress = buildFullAddress;
 exports.buildOrderPreviewFromCartItems = buildOrderPreviewFromCartItems;
 exports.createAddress = createAddress;
@@ -499,5 +456,6 @@ exports.fetchOrderList = fetchOrderList;
 exports.fetchOrderPreview = fetchOrderPreview;
 exports.getOrderStatusLabel = getOrderStatusLabel;
 exports.maskPhone = maskPhone;
+exports.normalizeOrderStatus = normalizeOrderStatus;
 exports.payOrder = payOrder;
 exports.updateAddress = updateAddress;

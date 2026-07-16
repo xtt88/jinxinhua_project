@@ -183,6 +183,77 @@ async function findByProductId(productId) {
   return rows.map(formatSkuRow);
 }
 
+/**
+ * B 端 SKU 列表（含商品展示字段）
+ * @param {{ keyword?: string, status?: number|string, page?: number, pageSize?: number }} query
+ */
+async function findAdminList(query = {}) {
+  const pool = getPool();
+  const page = Math.max(1, Number(query.page) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
+  const offset = (page - 1) * pageSize;
+
+  const conditions = [];
+  const params = [];
+
+  if (query.status !== undefined && query.status !== "") {
+    conditions.push("s.status = ?");
+    params.push(Number(query.status));
+  }
+
+  if (query.keyword !== undefined && String(query.keyword).trim()) {
+    const escaped = String(query.keyword)
+      .trim()
+      .replace(/[%_\\]/g, "\\$&");
+    conditions.push(
+      "(s.sku_code LIKE ? OR p.brand_name LIKE ? OR p.product_name LIKE ?)"
+    );
+    params.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+  }
+
+  if (query.product_id !== undefined && query.product_id !== "") {
+    conditions.push("s.product_id = ?");
+    params.push(Number(query.product_id));
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const [countRows] = await pool.query(
+    `SELECT COUNT(*) AS total
+     FROM skus s
+     INNER JOIN products p ON p.id = s.product_id
+     ${whereClause}`,
+    params
+  );
+  const total = Number(countRows[0].total);
+
+  const [rows] = await pool.query(
+    `SELECT s.id, s.product_id, s.attributes, s.price, s.stock, s.sku_code,
+            s.images, s.is_default, s.status,
+            p.brand_name, p.product_name, p.main_images AS product_main_images
+     FROM skus s
+     INNER JOIN products p ON p.id = s.product_id
+     ${whereClause}
+     ORDER BY s.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, pageSize, offset]
+  );
+
+  const list = rows.map((row) => {
+    const sku = formatSkuRow(row);
+    const productImages = parseImages(row.product_main_images);
+    return {
+      ...sku,
+      brand_name: row.brand_name,
+      product_name: row.product_name,
+      image: sku.images?.[0] || productImages[0] || null,
+    };
+  });
+
+  return { list, total, page, pageSize };
+}
+
 async function findActiveByProductId(productId) {
   const pool = getPool();
   const [rows] = await pool.query(
@@ -399,8 +470,28 @@ async function deleteById(id) {
   }
 }
 
+/**
+ * 事务内扣减库存（乐观：stock >= quantity）
+ * @param {import('mysql2/promise').PoolConnection} conn
+ * @param {number} skuId
+ * @param {number} quantity
+ * @returns {Promise<boolean>} 是否扣减成功
+ */
+async function deductStockWithConn(conn, skuId, quantity) {
+  const qty = Number(quantity);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return false;
+  }
+  const [result] = await conn.query(
+    `UPDATE skus SET stock = stock - ? WHERE id = ? AND stock >= ? AND status = 1`,
+    [qty, skuId, qty]
+  );
+  return result.affectedRows === 1;
+}
+
 module.exports = {
   findByProductId,
+  findAdminList,
   findActiveByProductId,
   findById,
   findByProductIdAndHash,
@@ -410,6 +501,7 @@ module.exports = {
   batchCreate,
   updateById,
   deleteById,
+  deductStockWithConn,
   parseAttributes,
   parseImages,
   computeAttributesHash,

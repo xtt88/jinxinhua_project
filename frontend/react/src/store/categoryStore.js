@@ -1,6 +1,7 @@
 import { create } from 'zustand'
+import { USE_MOCK } from '../config/api'
 
-/** 接口未就绪时的初始分类树（重置时恢复为此数据） */
+/** 仅 USE_MOCK=true 时使用；真实环境由 loadCategories 从接口拉取 */
 const MOCK_CATEGORY_TREE = [
   {
     id: 1,
@@ -108,7 +109,7 @@ function applyTree(tree) {
   }
 }
 
-const initialTree = loadFromStorage()
+const initialTree = USE_MOCK ? loadFromStorage() : []
 
 const useCategoryStore = create((set, get) => ({
   categoryTree: initialTree,

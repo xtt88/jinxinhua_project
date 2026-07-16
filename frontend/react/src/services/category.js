@@ -1,6 +1,6 @@
+import request from '../utils/request'
+import { USE_MOCK } from '../config/api'
 import useCategoryStore from '../store/categoryStore'
-
-// import request from '../utils/request'
 
 const MOCK_DELAY_MS = 500
 
@@ -18,16 +18,14 @@ function toServiceError(error) {
 
 /**
  * 获取商品分类树
- * @returns {Promise<{ code: number, data: array }>}
+ * @returns {Promise<array>}
  */
 export async function getCategoryTree() {
-  // TODO: 后端就绪后替换为真实请求
-  // return request.get('/api/products/categories/tree')
-  await mockDelay()
-  return {
-    code: 0,
-    data: useCategoryStore.getState().getCategoryTree(),
+  if (USE_MOCK) {
+    await mockDelay()
+    return useCategoryStore.getState().getCategoryTree()
   }
+  return request.get('/api/products/categories/tree')
 }
 
 /**
@@ -35,18 +33,15 @@ export async function getCategoryTree() {
  * @param {{ name: string, level: number, parent_id: number, attribute_schema?: { keys: string[] } }} data
  */
 export async function createCategory(data) {
-  // TODO: 后端就绪后替换为真实请求
-  // return request.post('/api/products/categories', data)
-  await mockDelay()
-  try {
-    return {
-      code: 0,
-      msg: 'success',
-      data: useCategoryStore.getState().addCategory(data),
+  if (USE_MOCK) {
+    await mockDelay()
+    try {
+      return useCategoryStore.getState().addCategory(data)
+    } catch (error) {
+      throw toServiceError(error)
     }
-  } catch (error) {
-    throw toServiceError(error)
   }
+  return request.post('/api/products/categories', data)
 }
 
 /**
@@ -55,18 +50,15 @@ export async function createCategory(data) {
  * @param {{ name: string, attribute_schema?: { keys: string[] } | null }} data
  */
 export async function updateCategory(id, data) {
-  // TODO: 后端就绪后替换为真实请求
-  // return request.put(`/api/products/categories/${id}`, data)
-  await mockDelay()
-  try {
-    return {
-      code: 0,
-      msg: 'success',
-      data: useCategoryStore.getState().updateCategory(id, data),
+  if (USE_MOCK) {
+    await mockDelay()
+    try {
+      return useCategoryStore.getState().updateCategory(id, data)
+    } catch (error) {
+      throw toServiceError(error)
     }
-  } catch (error) {
-    throw toServiceError(error)
   }
+  return request.put(`/api/products/categories/${id}`, data)
 }
 
 /**
@@ -74,13 +66,14 @@ export async function updateCategory(id, data) {
  * @param {number} id
  */
 export async function deleteCategory(id) {
-  // TODO: 后端就绪后替换为真实请求
-  // return request.delete(`/api/products/categories/${id}`)
-  await mockDelay()
-  try {
-    useCategoryStore.getState().deleteCategory(id)
-    return { code: 0, msg: 'success', data: null }
-  } catch (error) {
-    throw toServiceError(error)
+  if (USE_MOCK) {
+    await mockDelay()
+    try {
+      useCategoryStore.getState().deleteCategory(id)
+      return null
+    } catch (error) {
+      throw toServiceError(error)
+    }
   }
+  return request.delete(`/api/products/categories/${id}`)
 }

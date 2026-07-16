@@ -1,5 +1,5 @@
 import request from "@/utils/request.js";
-import { loadMockOrders, saveMockOrders, loadMockCart } from "@/utils/mock/trade-storage.js";
+import { loadMockCart } from "@/utils/mock/trade-storage.js";
 import { fetchProductDetail } from "@/utils/services/product.js";
 import {
   fetchCartList,
@@ -33,16 +33,37 @@ function unwrap(res) {
   return body.data;
 }
 
-/** 订单状态常量 */
+/**
+ * 订单状态（与后端 orders.status 字符串 enum 一致）
+ */
 export const OrderStatus = {
-  PENDING_PAYMENT: 0,
-  PAID: 1,
-  SHIPPED: 2,
-  COMPLETED: 3,
-  CANCELLED: 4,
-  REFUNDING: 5,
-  REFUNDED: 6,
+  PENDING_PAY: "pending_pay",
+  PENDING_SHIP: "pending_ship",
+  PENDING_RECEIVE: "pending_receive",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+  REFUNDING: "refunding",
+  REFUNDED: "refunded",
 };
+
+/** @deprecated 兼容旧数字状态，读取时映射 */
+const LEGACY_STATUS_MAP = {
+  0: OrderStatus.PENDING_PAY,
+  1: OrderStatus.PENDING_SHIP,
+  2: OrderStatus.PENDING_RECEIVE,
+  3: OrderStatus.COMPLETED,
+  4: OrderStatus.CANCELLED,
+  5: OrderStatus.REFUNDING,
+  6: OrderStatus.REFUNDED,
+};
+
+export function normalizeOrderStatus(status) {
+  if (status == null || status === "") return "";
+  if (typeof status === "number" || /^\d+$/.test(String(status))) {
+    return LEGACY_STATUS_MAP[Number(status)] || "";
+  }
+  return String(status);
+}
 
 /** 状态 Tab 配置 */
 export const ORDER_STATUS_TABS = [
@@ -50,23 +71,35 @@ export const ORDER_STATUS_TABS = [
   {
     key: "pending_payment",
     label: "待付款",
-    statuses: [OrderStatus.PENDING_PAYMENT],
+    statuses: [OrderStatus.PENDING_PAY],
   },
-  { key: "pending_ship", label: "待发货", statuses: [OrderStatus.PAID] },
-  { key: "pending_receive", label: "待收货", statuses: [OrderStatus.SHIPPED] },
+  {
+    key: "pending_ship",
+    label: "待发货",
+    statuses: [OrderStatus.PENDING_SHIP],
+  },
+  {
+    key: "pending_receive",
+    label: "待收货",
+    statuses: [OrderStatus.PENDING_RECEIVE],
+  },
   {
     key: "refund",
     label: "退款",
     statuses: [OrderStatus.REFUNDING, OrderStatus.REFUNDED],
   },
-  { key: "closed", label: "已关闭", statuses: [OrderStatus.CANCELLED] },
+  {
+    key: "closed",
+    label: "已关闭",
+    statuses: [OrderStatus.CANCELLED],
+  },
 ];
 
 /** 筛选弹窗可选状态 */
 export const ORDER_FILTER_OPTIONS = [
-  { value: OrderStatus.PENDING_PAYMENT, label: "待付款" },
-  { value: OrderStatus.PAID, label: "待发货" },
-  { value: OrderStatus.SHIPPED, label: "待收货" },
+  { value: OrderStatus.PENDING_PAY, label: "待付款" },
+  { value: OrderStatus.PENDING_SHIP, label: "待发货" },
+  { value: OrderStatus.PENDING_RECEIVE, label: "待收货" },
   { value: OrderStatus.COMPLETED, label: "交易成功" },
   { value: OrderStatus.CANCELLED, label: "交易关闭" },
   { value: OrderStatus.REFUNDING, label: "退款中" },
@@ -75,23 +108,24 @@ export const ORDER_FILTER_OPTIONS = [
 
 /**
  * 订单状态展示文案
- * @param {number} status
+ * @param {string|number} status
  */
 export function getOrderStatusLabel(status) {
-  switch (Number(status)) {
-    case OrderStatus.PENDING_PAYMENT:
+  switch (normalizeOrderStatus(status)) {
+    case OrderStatus.PENDING_PAY:
       return "待付款";
-    case OrderStatus.PAID:
+    case OrderStatus.PENDING_SHIP:
       return "待发货";
-    case OrderStatus.SHIPPED:
+    case OrderStatus.PENDING_RECEIVE:
       return "待收货";
     case OrderStatus.COMPLETED:
       return "交易成功";
     case OrderStatus.CANCELLED:
       return "交易关闭";
     case OrderStatus.REFUNDING:
+      return "退款中";
     case OrderStatus.REFUNDED:
-      return "退款";
+      return "已退款";
     default:
       return "未知";
   }
@@ -152,13 +186,15 @@ function normalizeOrderRow(raw) {
   const items = Array.isArray(raw.items) ? raw.items : [];
   const firstItem = items[0] || null;
   const snap = firstItem?.product_snap || null;
+  const status = normalizeOrderStatus(raw.status);
 
   return {
     ...raw,
+    status,
     items,
     first_item: firstItem,
     product_id: firstItem?.product_id || null,
-    product_title: resolveProductTitle(snap),
+    product_title: resolveProductTitle(snap) || raw.order_no || "订单",
     cover_img: resolveProductSnapCover(snap),
     sku_text: firstItem ? resolveSkuText(firstItem) : "",
     unit_price: firstItem?.unit_price ?? raw.pay_amount ?? raw.total_amount ?? 0,
@@ -166,40 +202,62 @@ function normalizeOrderRow(raw) {
   };
 }
 
-function filterOrders(list, { tabKey, statusFilters, keyword }) {
-  let result = [...list];
-
-  const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
-  if (tab?.statuses) {
-    result = result.filter((row) => tab.statuses.includes(Number(row.status)));
-  }
-
+/**
+ * 将 Tab / 筛选条件解析为后端 status 查询串
+ * 筛选优先于 Tab；多状态用逗号连接
+ */
+function resolveListStatusQuery({ tabKey, statusFilters } = {}) {
   if (Array.isArray(statusFilters) && statusFilters.length > 0) {
-    const set = new Set(statusFilters.map(Number));
-    result = result.filter((row) => set.has(Number(row.status)));
+    return statusFilters.map(normalizeOrderStatus).filter(Boolean).join(",");
   }
-
-  const kw = (keyword || "").trim().toLowerCase();
-  if (kw) {
-    result = result.filter((row) => {
-      const title = (row.product_title || "").toLowerCase();
-      const orderNo = (row.order_no || "").toLowerCase();
-      return title.includes(kw) || orderNo.includes(kw);
-    });
+  const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
+  if (tab?.statuses?.length) {
+    return tab.statuses.join(",");
   }
-
-  return result;
+  return "";
 }
 
-function paginate(list, page, pageSize) {
-  const start = (page - 1) * pageSize;
-  const slice = list.slice(start, start + pageSize);
+/**
+ * 获取订单列表（分页，走真实后端）
+ * @param {{ page?: number, pageSize?: number, tabKey?: string, statusFilters?: string[], keyword?: string }} params
+ */
+export async function fetchOrderList(params = {}) {
+  const page = Math.max(1, Number(params.page) || 1);
+  const pageSize = Math.min(20, Math.max(1, Number(params.pageSize) || 20));
+  const status = resolveListStatusQuery(params);
+  const keyword = (params.keyword || "").trim();
+
+  const query = { page, pageSize };
+  if (status) {
+    query.status = status;
+  }
+  if (keyword) {
+    query.keyword = keyword;
+  }
+
+  const data = await request({
+    url: "/api/orders",
+    method: "GET",
+    data: query,
+  }).then((res) => unwrap(res));
+
   return {
-    list: slice.map(normalizeOrderRow),
-    total: list.length,
-    page,
-    pageSize,
+    list: (data?.list || []).map(normalizeOrderRow),
+    total: Number(data?.total) || 0,
+    page: Number(data?.page) || page,
+    pageSize: Number(data?.pageSize) || pageSize,
   };
+}
+
+/**
+ * 获取订单详情
+ * @param {number} id
+ */
+export function fetchOrderDetail(id) {
+  return request({
+    url: `/api/orders/${id}`,
+    method: "GET",
+  }).then((res) => normalizeOrderRow(unwrap(res)));
 }
 
 /** 最近一次拉取的地址列表（供订单预览解析默认地址） */
@@ -272,55 +330,6 @@ function resolveDefaultAddress() {
   return addressCache.find((row) => row.is_default) || addressCache[0] || null;
 }
 
-/**
- * 获取订单列表（分页）
- * @param {{ page?: number, pageSize?: number, tabKey?: string, statusFilters?: number[], keyword?: string }} params
- */
-export async function fetchOrderList(params = {}) {
-  const page = Math.max(1, Number(params.page) || 1);
-  const pageSize = Math.min(20, Math.max(1, Number(params.pageSize) || 20));
-  const tabKey = params.tabKey || "all";
-  const statusFilters = params.statusFilters || [];
-  const keyword = params.keyword || "";
-
-  // TODO: 后端支持 status / keyword 查询后改为服务端筛选
-  // return request({
-  //   url: "/api/orders",
-  //   method: "GET",
-  //   data: { page, pageSize, status, keyword },
-  // }).then((res) => {
-  //   const data = unwrap(res);
-  //   return {
-  //     ...data,
-  //     list: (data.list || []).map(normalizeOrderRow),
-  //   };
-  // });
-
-  await new Promise((resolve) => setTimeout(resolve, 280));
-
-  const mockOrders = loadMockOrders();
-  const filtered = filterOrders(mockOrders, { tabKey, statusFilters, keyword });
-  return paginate(filtered, page, pageSize);
-}
-
-/**
- * 获取订单详情
- * @param {number} id
- */
-export function fetchOrderDetail(id) {
-  // return request({
-  //   url: `/api/orders/${id}`,
-  //   method: "GET",
-  // }).then((res) => normalizeOrderRow(unwrap(res)));
-
-  const mockOrders = loadMockOrders();
-  const order = mockOrders.find((row) => row.id === Number(id));
-  if (!order) {
-    return Promise.reject(new Error("订单不存在"));
-  }
-  return Promise.resolve(normalizeOrderRow(order));
-}
-
 const DEFAULT_SHOP = {
   id: 1,
   name: "精品3C数码馆",
@@ -361,9 +370,8 @@ export function buildSkuLabel(sku) {
 }
 
 function normalizePreviewItemFromCart(cartItem) {
-  const originalUnitPrice = Number(cartItem.min_price) || 0;
-  const discountRate = 0.1;
-  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  // 售价取购物车/SKU 真实单价；products.sales_count 为销量字段，非折扣率
+  const payUnitPrice = Number(cartItem.min_price) || 0;
   const quantity = Math.max(1, Number(cartItem.quantity) || 1);
 
   return {
@@ -377,9 +385,9 @@ function normalizePreviewItemFromCart(cartItem) {
     }),
     cover_img: cartItem.cover_img || resolveCoverImg(cartItem) || "",
     sku_label: cartItem.sku_label || "",
-    original_unit_price: originalUnitPrice,
+    original_unit_price: payUnitPrice,
     pay_unit_price: payUnitPrice,
-    original_subtotal: originalUnitPrice * quantity,
+    original_subtotal: payUnitPrice * quantity,
     pay_subtotal: payUnitPrice * quantity,
   };
 }
@@ -389,7 +397,8 @@ function buildPreviewResult(items, addressId, shippingHours = 1) {
   const totalAmount = items.reduce((sum, row) => sum + row.original_subtotal, 0);
   const paySubtotal = items.reduce((sum, row) => sum + row.pay_subtotal, 0);
   const payAmount = paySubtotal + freight;
-  const discount = totalAmount - paySubtotal;
+  // 无独立促销字段时折扣为 0，避免硬编码「不明优惠」
+  const discount = Math.max(0, totalAmount - paySubtotal);
   const totalQuantity = items.reduce((sum, row) => sum + row.quantity, 0);
   const address = resolveAddressById(addressId) || resolveDefaultAddress();
 
@@ -449,9 +458,8 @@ async function fetchOrderPreviewFromCart(cartIds, addressId) {
 }
 
 function normalizePreviewItem(product, sku, quantity) {
-  const originalUnitPrice = Number(sku?.price ?? product.min_price) || 0;
-  const discountRate = 0.1;
-  const payUnitPrice = Math.round(originalUnitPrice * (1 - discountRate));
+  // 售价取 SKU/商品真实单价；sales_count 为销量，不参与折扣计算
+  const payUnitPrice = Number(sku?.price ?? product.min_price) || 0;
   const coverImages = Array.isArray(sku?.images) && sku.images.length > 0
     ? sku.images
     : Array.isArray(product.cover_images) && product.cover_images.length > 0
@@ -470,9 +478,9 @@ function normalizePreviewItem(product, sku, quantity) {
     }),
     cover_img: coverImages[0] || "",
     sku_label: buildSkuLabel(sku),
-    original_unit_price: originalUnitPrice,
+    original_unit_price: payUnitPrice,
     pay_unit_price: payUnitPrice,
-    original_subtotal: originalUnitPrice * quantity,
+    original_subtotal: payUnitPrice * quantity,
     pay_subtotal: payUnitPrice * quantity,
   };
 }
@@ -596,114 +604,77 @@ function buildOrderPreviewFromPayloadItems(orderItems, addressId) {
 }
 
 /**
- * 创建订单
+ * 创建订单（写入真实后端）
  * @param {{ address_id?: number, address_snap?: object, remark?: string, items: Array<{ product_id: number, sku_id?: number, quantity: number, cart_id?: number }> }} payload
  */
 export async function createOrder(payload) {
-  // return request({
-  //   url: "/api/orders",
-  //   method: "POST",
-  //   data: payload,
-  // }).then((res) => unwrap(res));
-
-  await new Promise((resolve) => setTimeout(resolve, 400));
-
   const items = Array.isArray(payload.items) ? payload.items : [];
   if (items.length === 0) {
     return Promise.reject(new Error("订单商品不能为空"));
   }
 
-  const orderItems = payload.items;
-  let preview;
-  let sourceCartItems = [];
+  const order = await request({
+    url: "/api/orders",
+    method: "POST",
+    data: {
+      address_id: payload.address_id ?? null,
+      address_snap: payload.address_snap ?? null,
+      remark: payload.remark ?? null,
+      items: items.map((row) => ({
+        product_id: row.product_id,
+        sku_id: row.sku_id,
+        quantity: row.quantity,
+      })),
+    },
+  }).then((res) => unwrap(res));
 
-  try {
-    preview = buildOrderPreviewFromPayloadItems(
-      orderItems,
-      payload.address_id
-    );
-    sourceCartItems = orderItems.map((row) =>
-      findCartItemForOrderRow(loadMockCart(), row)
-    );
-  } catch {
-    if (orderItems.length === 1 && !orderItems[0].cart_id) {
-      preview = await fetchOrderPreview({
-        product_id: orderItems[0].product_id,
-        sku_id: orderItems[0].sku_id,
-        quantity: orderItems[0].quantity,
-        address_id: payload.address_id,
-      });
-    } else {
-      return Promise.reject(new Error("订单商品必须来自购物车"));
-    }
-  }
-
-  const mockOrders = loadMockOrders();
-  const nextId =
-    mockOrders.length > 0
-      ? Math.max(...mockOrders.map((row) => row.id)) + 1
-      : 1;
-  const order = {
-    id: nextId,
-    order_no: `JX${Date.now()}${String(nextId).padStart(3, "0")}`,
-    user_id: 1,
-    address_id: payload.address_id ?? preview.address?.id ?? null,
-    address_snap: payload.address_snap || preview.address || null,
-    total_amount: preview.price.total_amount,
-    freight: preview.price.freight,
-    pay_amount: preview.price.pay_amount,
-    status: OrderStatus.PENDING_PAYMENT,
-    pay_time: null,
-    remark: payload.remark || null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    items: preview.items.map((row, index) => ({
-      id: nextId * 10 + index,
-      order_id: nextId,
-      product_id: row.product_id,
-      quantity: row.quantity,
-      unit_price: row.pay_unit_price,
-      subtotal: row.pay_subtotal,
-      product_snap: buildProductSnapFromSources(row, sourceCartItems[index]),
-    })),
-  };
-
-  mockOrders.unshift(order);
-  saveMockOrders(mockOrders);
-  return order;
+  return normalizeOrderRow(order);
 }
 
 /**
  * 发起订单支付
+ * 测试阶段：不调微信，直接模拟 pay-notify 成功，订单 → pending_ship
  * @param {number} orderId
+ * @param {string} [orderNo]
  */
-export async function payOrder(orderId) {
-  // return request({
-  //   url: `/api/orders/${orderId}/pay`,
-  //   method: "POST",
-  // }).then((res) => unwrap(res));
-
-  await new Promise((resolve) => setTimeout(resolve, 800));
-
-  const mockOrders = loadMockOrders();
-  const order = mockOrders.find((row) => row.id === Number(orderId));
-  if (!order) {
-    return Promise.reject(new Error("订单不存在"));
+export async function payOrder(orderId, orderNo) {
+  let resolvedOrderNo = orderNo ? String(orderNo) : "";
+  if (!resolvedOrderNo) {
+    const detail = await fetchOrderDetail(orderId);
+    resolvedOrderNo = detail.order_no;
   }
-  if (order.status !== OrderStatus.PENDING_PAYMENT) {
-    return Promise.reject(new Error("订单状态不可支付"));
+  if (!resolvedOrderNo) {
+    return Promise.reject(new Error("缺少订单号，无法模拟支付"));
   }
 
-  order.status = OrderStatus.PAID;
-  order.pay_time = new Date().toISOString();
-  order.updated_at = order.pay_time;
-  order.wx_pay_no = `WX${Date.now()}`;
-  saveMockOrders(mockOrders);
+  const res = await request({
+    url: "/api/orders/pay-notify",
+    method: "POST",
+    skipAuth: true,
+    data: {
+      out_trade_no: resolvedOrderNo,
+      transaction_id: `TEST${Date.now()}`,
+    },
+  });
+
+  const body = parseBody(res);
+  // 支付回调出参与业务接口不同：{ code: "SUCCESS" }
+  const ok =
+    res.statusCode >= 200 &&
+    res.statusCode < 300 &&
+    (!body ||
+      body.code === "SUCCESS" ||
+      body.code === 0 ||
+      body.code === undefined);
+
+  if (!ok) {
+    const msg = body?.message || body?.msg || "模拟支付失败";
+    return Promise.reject(new Error(msg));
+  }
 
   return {
-    order_id: order.id,
-    order_no: order.order_no,
-    pay_amount: order.pay_amount,
-    status: order.status,
+    order_id: Number(orderId),
+    order_no: resolvedOrderNo,
+    status: OrderStatus.PENDING_SHIP,
   };
 }

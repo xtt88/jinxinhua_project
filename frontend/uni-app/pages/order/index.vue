@@ -44,12 +44,6 @@
             <uni-icons type="tune" :size="16" :color="iconMutedColor" />
             <text class="order-toolbar__btn-text">筛选</text>
           </view>
-          <view class="order-toolbar__btn" @tap="onManageTap">
-            <uni-icons type="gear" :size="16" :color="iconMutedColor" />
-            <text class="order-toolbar__btn-text">
-              {{ manageMode ? "完成" : "管理" }}
-            </text>
-          </view>
         </view>
         <text class="order-toolbar__count">共{{ totalCount }}个订单</text>
       </view>
@@ -85,19 +79,6 @@
             class="order-card"
           >
             <view class="order-card__head">
-              <view
-                v-if="manageMode"
-                class="order-card__checkbox"
-                :class="{
-                  'order-card__checkbox--checked': isOrderSelected(order),
-                }"
-                @tap="onOrderCheckTap(order)"
-              >
-                <view
-                  v-if="isOrderSelected(order)"
-                  class="order-card__checkbox-dot"
-                />
-              </view>
               <text class="order-card__title">{{ order.product_title }}</text>
               <text
                 class="order-card__status"
@@ -124,7 +105,7 @@
               </view>
             </view>
 
-            <view v-if="!manageMode" class="order-card__actions">
+            <view class="order-card__actions">
               <view
                 class="order-card__btn order-card__btn--outline"
                 :class="{
@@ -231,6 +212,8 @@ import UniIcons from "@/uni_modules/uni-icons/components/uni-icons/uni-icons.vue
 import {
   fetchOrderList,
   getOrderStatusLabel,
+  normalizeOrderStatus,
+  OrderStatus,
   ORDER_FILTER_OPTIONS,
   ORDER_STATUS_TABS,
 } from "@/api/order.js";
@@ -297,8 +280,6 @@ const activeTabScrollId = ref("order-tab-all");
 const statusFilters = ref([]);
 const draftStatusFilters = ref([]);
 
-const manageMode = ref(false);
-const selectedOrderIds = ref([]);
 const filterVisible = ref(false);
 const addingCartOrderId = ref(null);
 
@@ -386,12 +367,22 @@ function formatPrice(cents) {
 }
 
 function statusClass(status) {
-  const value = Number(status);
-  if (value === 3) return "order-card__status--success";
-  if (value === 2 || value === 1) return "order-card__status--primary";
-  if (value === 4) return "order-card__status--muted";
-  if (value === 5 || value === 6) return "order-card__status--muted";
-  if (value === 0) return "order-card__status--warning";
+  const value = normalizeOrderStatus(status);
+  if (value === OrderStatus.COMPLETED) return "order-card__status--success";
+  if (
+    value === OrderStatus.PENDING_SHIP ||
+    value === OrderStatus.PENDING_RECEIVE
+  ) {
+    return "order-card__status--primary";
+  }
+  if (
+    value === OrderStatus.CANCELLED ||
+    value === OrderStatus.REFUNDING ||
+    value === OrderStatus.REFUNDED
+  ) {
+    return "order-card__status--muted";
+  }
+  if (value === OrderStatus.PENDING_PAY) return "order-card__status--warning";
   return "";
 }
 
@@ -473,6 +464,7 @@ function onTabChange(key) {
   runDebounced(() => {
     activeTabKey.value = key;
     activeTabScrollId.value = `order-tab-${key}`;
+    statusFilters.value = [];
     loadOrders({ reset: true });
   });
 }
@@ -489,16 +481,19 @@ function closeFilterPanel() {
 }
 
 function isDraftFilterSelected(value) {
-  return draftStatusFilters.value.includes(Number(value));
+  return draftStatusFilters.value.includes(normalizeOrderStatus(value));
 }
 
 function toggleDraftFilter(value) {
-  const num = Number(value);
-  const index = draftStatusFilters.value.indexOf(num);
+  const status = normalizeOrderStatus(value);
+  if (!status) return;
+  const index = draftStatusFilters.value.indexOf(status);
   if (index >= 0) {
-    draftStatusFilters.value = draftStatusFilters.value.filter((row) => row !== num);
+    draftStatusFilters.value = draftStatusFilters.value.filter(
+      (row) => row !== status
+    );
   } else {
-    draftStatusFilters.value = [...draftStatusFilters.value, num];
+    draftStatusFilters.value = [...draftStatusFilters.value, status];
   }
 }
 
@@ -509,32 +504,14 @@ function resetDraftFilters() {
 function confirmFilters() {
   runDebounced(() => {
     statusFilters.value = [...draftStatusFilters.value];
+    // 自定义筛选生效时回到「全部」Tab，避免与 Tab 状态冲突
+    if (statusFilters.value.length > 0) {
+      activeTabKey.value = "all";
+      activeTabScrollId.value = "order-tab-all";
+    }
     filterVisible.value = false;
     loadOrders({ reset: true });
   });
-}
-
-function onManageTap() {
-  runDebounced(() => {
-    manageMode.value = !manageMode.value;
-    if (!manageMode.value) {
-      selectedOrderIds.value = [];
-    }
-  });
-}
-
-function isOrderSelected(order) {
-  return selectedOrderIds.value.includes(order.id);
-}
-
-function onOrderCheckTap(order) {
-  const ids = selectedOrderIds.value;
-  const index = ids.indexOf(order.id);
-  if (index >= 0) {
-    selectedOrderIds.value = ids.filter((id) => id !== order.id);
-  } else {
-    selectedOrderIds.value = [...ids, order.id];
-  }
 }
 
 function isAddCartDisabled(order) {
@@ -788,30 +765,6 @@ onShow(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-}
-
-.order-card__checkbox {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: $ds-rounded-full;
-  border: 1.5px solid $ds-outline-variant;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-
-.order-card__checkbox--checked {
-  border-color: $ds-primary;
-  background-color: $ds-primary;
-}
-
-.order-card__checkbox-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: $ds-rounded-full;
-  background-color: $ds-on-primary;
 }
 
 .order-card__title {

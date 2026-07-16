@@ -158,7 +158,32 @@
                 <text class="cart-item__currency">¥</text>
                 <text class="cart-item__price">{{ formatPrice(item.min_price) }}</text>
               </view>
-              <text class="cart-item__qty">×{{ item.quantity }}</text>
+              <view
+                class="cart-stepper"
+                :class="{ 'cart-stepper--busy': isQtyBusy(item.id) }"
+                @tap.stop
+              >
+                <view
+                  class="cart-stepper__btn"
+                  :class="{
+                    'cart-stepper__btn--disabled': isQtyBusy(item.id),
+                  }"
+                  @tap.stop="onQtyMinus(item)"
+                >
+                  <text class="cart-stepper__btn-icon">−</text>
+                </view>
+                <text class="cart-stepper__value">{{ item.quantity }}</text>
+                <view
+                  class="cart-stepper__btn"
+                  :class="{
+                    'cart-stepper__btn--disabled':
+                      isQtyBusy(item.id) || isAtStockLimit(item),
+                  }"
+                  @tap.stop="onQtyPlus(item)"
+                >
+                  <text class="cart-stepper__btn-icon">+</text>
+                </view>
+              </view>
             </view>
           </view>
         </view>
@@ -229,10 +254,12 @@ import { onLoad, onShow } from "@dcloudio/uni-app";
 import {
   batchDeleteCartItems,
   batchUpdateCartSelection,
+  deleteCartItem,
   fetchCartList,
   getCartItemStatus,
   resolveCoverImg,
   saveCheckoutItems,
+  updateCartQuantity,
 } from "@/api/cart.js";
 
 const NAV_BAR_EXTRA_BOTTOM = 8;
@@ -243,6 +270,7 @@ const VIRTUAL_THRESHOLD = 30;
 const ITEM_HEIGHT = 140;
 const VIRTUAL_BUFFER = 4;
 const SELECTION_DEBOUNCE_MS = 300;
+const QTY_SYNC_DEBOUNCE_MS = 350;
 
 function readLayoutMetrics() {
   const info = uni.getSystemInfoSync();
@@ -285,6 +313,12 @@ const appliedSearchKeyword = ref("");
 
 let selectionDebounceTimer = null;
 const pendingSelectionUpdates = new Map();
+
+/** 数量同步：防抖合并频繁点击 */
+const qtySyncTimers = new Map();
+const qtyPendingTargets = new Map();
+/** @type {import('vue').Ref<Record<number, true>>} */
+const qtyBusyMap = ref({});
 
 const headerTotalHeight = computed(
   () =>
@@ -610,6 +644,148 @@ function onReselect(item) {
       });
     },
   });
+}
+
+function isQtyBusy(id) {
+  return Boolean(qtyBusyMap.value[id]);
+}
+
+function setQtyBusy(id, busy) {
+  const next = { ...qtyBusyMap.value };
+  if (busy) {
+    next[id] = true;
+  } else {
+    delete next[id];
+  }
+  qtyBusyMap.value = next;
+}
+
+function resolveMaxStock(item) {
+  const stock = Number(item.sku_stock);
+  if (Number.isFinite(stock) && stock > 0) {
+    return stock;
+  }
+  return null;
+}
+
+function isAtStockLimit(item) {
+  const max = resolveMaxStock(item);
+  if (max == null) return false;
+  return Number(item.quantity) >= max;
+}
+
+function applyOptimisticQuantity(id, quantity) {
+  const index = cartItems.value.findIndex((row) => row.id === id);
+  if (index < 0) return;
+  cartItems.value[index] = {
+    ...cartItems.value[index],
+    quantity,
+  };
+}
+
+function scheduleQtySync(id, quantity) {
+  qtyPendingTargets.set(id, quantity);
+  const existing = qtySyncTimers.get(id);
+  if (existing) {
+    clearTimeout(existing);
+  }
+  qtySyncTimers.set(
+    id,
+    setTimeout(() => {
+      flushQtySync(id);
+    }, QTY_SYNC_DEBOUNCE_MS)
+  );
+}
+
+async function flushQtySync(id) {
+  qtySyncTimers.delete(id);
+  const quantity = qtyPendingTargets.get(id);
+  qtyPendingTargets.delete(id);
+  if (quantity == null) return;
+
+  setQtyBusy(id, true);
+  try {
+    await updateCartQuantity(id, quantity);
+  } catch (err) {
+    uni.showToast({
+      title: err.message || "更新数量失败",
+      icon: "none",
+    });
+    await loadCartList({ silent: true });
+  } finally {
+    setQtyBusy(id, false);
+  }
+}
+
+function onQtyPlus(item) {
+  if (!isItemNormal(item) || isQtyBusy(item.id) || actionLoading.value) return;
+
+  const current = Math.max(1, Number(item.quantity) || 1);
+  const max = resolveMaxStock(item);
+  if (max != null && current >= max) {
+    uni.showToast({ title: "已达库存上限", icon: "none" });
+    return;
+  }
+
+  const next = max != null ? Math.min(current + 1, max) : current + 1;
+  applyOptimisticQuantity(item.id, next);
+  scheduleQtySync(item.id, next);
+}
+
+function onQtyMinus(item) {
+  if (!isItemNormal(item) || isQtyBusy(item.id) || actionLoading.value) return;
+
+  const current = Math.max(1, Number(item.quantity) || 1);
+  if (current <= 1) {
+    confirmRemoveCartItem(item);
+    return;
+  }
+
+  const next = current - 1;
+  applyOptimisticQuantity(item.id, next);
+  scheduleQtySync(item.id, next);
+}
+
+function confirmRemoveCartItem(item) {
+  uni.showModal({
+    title: "提示",
+    content: "是否从购物车移除该商品？",
+    confirmText: "移除",
+    cancelText: "取消",
+    success: (res) => {
+      if (res.confirm) {
+        removeCartItemById(item.id);
+      }
+    },
+  });
+}
+
+async function removeCartItemById(id) {
+  // 取消该行未发出的数量同步，避免删完后又写回
+  const timer = qtySyncTimers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    qtySyncTimers.delete(id);
+  }
+  qtyPendingTargets.delete(id);
+
+  const snapshot = cartItems.value.slice();
+  cartItems.value = cartItems.value.filter((row) => row.id !== id);
+
+  setQtyBusy(id, true);
+  actionLoading.value = true;
+  try {
+    await deleteCartItem(id);
+  } catch (err) {
+    cartItems.value = snapshot;
+    uni.showToast({
+      title: err.message || "移除失败",
+      icon: "none",
+    });
+  } finally {
+    setQtyBusy(id, false);
+    actionLoading.value = false;
+  }
 }
 
 function onCheckout() {
@@ -1055,7 +1231,7 @@ onShow(() => {
 .cart-item__bottom-row {
   display: flex;
   flex-direction: row;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   margin-top: 2px;
 }
@@ -1080,10 +1256,51 @@ onShow(() => {
   color: $ds-secondary-container;
 }
 
-.cart-item__qty {
+.cart-stepper {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 28px;
+  border: 1px solid $ds-outline-variant;
+  border-radius: $ds-rounded-default;
+  overflow: hidden;
+  background-color: $ds-surface-container-lowest;
+  box-sizing: border-box;
+}
+
+.cart-stepper--busy {
+  opacity: 0.55;
+}
+
+.cart-stepper__btn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: $ds-surface-container-low;
+}
+
+.cart-stepper__btn--disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.cart-stepper__btn-icon {
+  font-size: 16px;
+  line-height: 1;
+  color: $ds-on-surface;
+  font-weight: 500;
+}
+
+.cart-stepper__value {
+  min-width: 32px;
+  padding: 0 4px;
+  text-align: center;
   font-size: $ds-font-label-sm-size;
   line-height: $ds-font-label-sm-line-height;
-  color: $ds-outline;
+  color: $ds-on-surface;
+  box-sizing: border-box;
 }
 
 .cart-footer {

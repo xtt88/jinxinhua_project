@@ -101,7 +101,7 @@ async function findById(id) {
   const pool = getPool();
   const [rows] = await pool.query(
     `SELECT id, category_id, brand_name, product_name, description, min_price, sales_count,
-            main_images, attribute_keys, status, express_way, created_at, updated_at
+            main_images, attribute_keys, status, created_at, updated_at
      FROM products WHERE id = ? LIMIT 1`,
     [id]
   );
@@ -199,6 +199,23 @@ async function updateStatus(id, status) {
   return findById(id);
 }
 
+/**
+ * 事务内累加销量（支付成功后调用）
+ * @param {import('mysql2/promise').PoolConnection} conn
+ * @param {number} productId
+ * @param {number} quantity
+ */
+async function incrementSalesCountWithConn(conn, productId, quantity) {
+  const qty = Number(quantity);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return;
+  }
+  await conn.query(
+    `UPDATE products SET sales_count = sales_count + ? WHERE id = ?`,
+    [qty, productId]
+  );
+}
+
 async function mergeAttributeKeys(productId, newKeys, conn) {
   const db = conn || getPool();
   const [rows] = await db.query(
@@ -250,6 +267,7 @@ module.exports = {
   insertWithConn,
   updateById,
   updateStatus,
+  incrementSalesCountWithConn,
   mergeAttributeKeys,
   deleteWithSkus,
   parseMainImages,

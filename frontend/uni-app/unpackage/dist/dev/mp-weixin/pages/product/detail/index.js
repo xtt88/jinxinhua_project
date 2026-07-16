@@ -2,6 +2,7 @@
 const common_vendor = require("../../../common/vendor.js");
 const utils_services_product = require("../../../utils/services/product.js");
 const utils_services_cart = require("../../../utils/services/cart.js");
+const utils_skuSelector = require("../../../utils/sku-selector.js");
 const styles_designTokens = require("../../../styles/design-tokens.js");
 if (!Math) {
   UniIcons();
@@ -104,15 +105,21 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       return (contentBlocks.value.length - virtualEndIndex.value) * styles_designTokens.DS_DETAIL_CONTENT_BLOCK_HEIGHT;
     });
     const specDimensions = common_vendor.computed(() => {
-      return buildSpecDimensions(product.value);
+      return utils_skuSelector.buildSpecDimensions(product.value);
+    });
+    const skuPathMap = common_vendor.computed(() => {
+      return utils_skuSelector.getPathMap(product.value);
     });
     const selectedSku = common_vendor.computed(() => {
-      return findSkuBySpecs(product.value, selectedSpecs.value);
+      return utils_skuSelector.findSkuBySpecs(product.value, selectedSpecs.value);
     });
     const canConfirmSku = common_vendor.computed(() => {
       if (!selectedSku.value)
         return false;
       return selectedSku.value.stock > 0;
+    });
+    const selectedSpecsText = common_vendor.computed(() => {
+      return utils_skuSelector.formatSelectedSpecsText(selectedSpecs.value, utils_skuSelector.resolveSpecKeys(product.value));
     });
     const skuPanelThumb = common_vendor.computed(() => {
       var _a, _b;
@@ -171,131 +178,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
       return parts.join(".");
     }
-    function resolveSpecKeys(detail = null) {
-      const fromProduct = Array.isArray(detail === null || detail === void 0 ? null : detail.attribute_keys) ? detail.attribute_keys.filter(Boolean) : [];
-      if (fromProduct.length > 0)
-        return fromProduct;
-      const skus = Array.isArray(detail === null || detail === void 0 ? null : detail.skus) ? detail.skus : [];
-      const keys = [];
-      const keySet = /* @__PURE__ */ new Set();
-      skus.forEach((sku = null) => {
-        Object.keys(sku.attributes || new common_vendor.UTSJSONObject({})).forEach((key) => {
-          if (!keySet.has(key)) {
-            keySet.add(key);
-            keys.push(key);
-          }
-        });
-      });
-      return keys;
-    }
-    function buildSpecDimensions(detail = null) {
-      if (!detail)
-        return [];
-      const keys = resolveSpecKeys(detail);
-      const skus = Array.isArray(detail.skus) ? detail.skus : [];
-      return keys.map((key = null) => {
-        const valueSet = /* @__PURE__ */ new Set();
-        skus.forEach((sku = null) => {
-          var _a;
-          const value = (_a = sku.attributes) === null || _a === void 0 ? null : _a[key];
-          if (value != null && value !== "") {
-            valueSet.add(String(value));
-          }
-        });
-        return new common_vendor.UTSJSONObject({
-          key,
-          values: Array.from(valueSet).map((value = null) => {
-            return new common_vendor.UTSJSONObject({ name: value, value });
-          })
-        });
-      });
-    }
-    function findSkuBySpecs(detail = null, specs = null) {
-      if (!detail)
-        return null;
-      const keys = resolveSpecKeys(detail);
-      const skus = Array.isArray(detail.skus) ? detail.skus : [];
-      if (keys.length === 0) {
-        return skus.find((sku = null) => {
-          return Number(sku.stock) > 0;
-        }) || skus[0] || null;
-      }
-      const allSelected = keys.every((key = null) => {
-        const value = specs[key];
-        return value != null && value !== "";
-      });
-      if (!allSelected)
-        return null;
-      return skus.find((sku = null) => {
-        return keys.every((key = null) => {
-          var _a;
-          return ((_a = sku.attributes) === null || _a === void 0 ? null : _a[key]) === specs[key];
-        });
-      }) || null;
-    }
-    function isSpecOptionAvailable(detail = null, selectedSpecs2 = null, specKey = null, specValue = null) {
-      const skus = Array.isArray(detail === null || detail === void 0 ? null : detail.skus) ? detail.skus : [];
-      const keys = resolveSpecKeys(detail);
-      return skus.some((sku = null) => {
-        var e_1, _a;
-        const attrs = sku.attributes || new common_vendor.UTSJSONObject({});
-        if (attrs[specKey] !== specValue)
-          return false;
-        if (Number(sku.stock) <= 0)
-          return false;
-        try {
-          for (var keys_1 = common_vendor.__values(keys), keys_1_1 = keys_1.next(); !keys_1_1.done; keys_1_1 = keys_1.next()) {
-            var key = keys_1_1.value;
-            if (key === specKey)
-              continue;
-            const selected = selectedSpecs2[key];
-            if (selected && attrs[key] !== selected)
-              return false;
-          }
-        } catch (e_1_1) {
-          e_1 = { error: e_1_1 };
-        } finally {
-          try {
-            if (keys_1_1 && !keys_1_1.done && (_a = keys_1.return))
-              _a.call(keys_1);
-          } finally {
-            if (e_1)
-              throw e_1.error;
-          }
-        }
-        return true;
-      });
-    }
-    function sanitizeSelectedSpecs(detail = null, specs = null) {
-      const next = new common_vendor.UTSJSONObject(Object.assign({}, specs));
-      resolveSpecKeys(detail).forEach((key = null) => {
-        const value = next[key];
-        if (!value || !isSpecOptionAvailable(detail, next, key, value)) {
-          delete next[key];
-        }
-      });
-      return next;
-    }
-    function mockSelectSku() {
-      const detail = product.value;
-      if (!detail)
-        return null;
-      const skus = Array.isArray(detail.skus) ? detail.skus : [];
-      const firstAvailable = skus.find((sku = null) => {
-        return Number(sku.stock) > 0;
-      });
-      if (!firstAvailable)
-        return null;
-      const specs = new common_vendor.UTSJSONObject({});
-      resolveSpecKeys(detail).forEach((key = null) => {
-        var _a;
-        const value = (_a = firstAvailable.attributes) === null || _a === void 0 ? null : _a[key];
-        if (value != null && value !== "") {
-          specs[key] = String(value);
-        }
-      });
-      selectedSpecs.value = specs;
-    }
     function buildContentBlocks(detail = null) {
       if (!detail)
         return [];
@@ -329,12 +211,18 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     function isSpecDisabled(key = null, value = null) {
       if (!product.value)
         return true;
-      return !isSpecOptionAvailable(product.value, selectedSpecs.value, key, value);
+      return utils_skuSelector.isOptionDisabled(product.value, selectedSpecs.value, key, value, skuPathMap.value);
     }
     function onSpecSelect(key = null, value = null) {
+      if (isSpecSelected(key, value)) {
+        const next = new common_vendor.UTSJSONObject(Object.assign({}, selectedSpecs.value));
+        delete next[key];
+        selectedSpecs.value = next;
+        return null;
+      }
       if (isSpecDisabled(key, value))
         return null;
-      selectedSpecs.value = sanitizeSelectedSpecs(product.value, new common_vendor.UTSJSONObject(Object.assign(Object.assign({}, selectedSpecs.value), { [key]: value })));
+      selectedSpecs.value = utils_skuSelector.sanitizeSelectedSpecs(product.value, new common_vendor.UTSJSONObject(Object.assign(Object.assign({}, selectedSpecs.value), { [key]: value })), skuPathMap.value);
     }
     function onScroll(event = null) {
       var _a;
@@ -391,7 +279,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       skuPanelLoadingTimer = setTimeout(() => {
         skuPanelLoading.value = false;
         skuPanelLoadingTimer = null;
-        mockSelectSku();
+        selectedSpecs.value = utils_skuSelector.buildDefaultSelectedSpecs(product.value);
       }, SKU_PANEL_LOADING_MS);
     }
     function closeSkuPanel() {
@@ -631,16 +519,18 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
           };
         })
       }, {
-        S: common_vendor.t(skuConfirmText.value),
-        T: !canConfirmSku.value || actionLoading.value ? 1 : "",
-        U: common_vendor.o(onSkuConfirm, "17"),
-        V: common_vendor.o(() => {
+        S: common_vendor.t(selectedSpecsText.value),
+        T: common_vendor.t(skuPanelPriceText.value),
+        U: common_vendor.t(skuConfirmText.value),
+        V: !canConfirmSku.value || actionLoading.value ? 1 : "",
+        W: common_vendor.o(onSkuConfirm, "7d"),
+        X: common_vendor.o(() => {
         }, "85"),
-        W: common_vendor.o(closeSkuPanel, "fc")
+        Y: common_vendor.o(closeSkuPanel, "fc")
       }) : {}, {
-        X: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
-        Y: `${_ctx.u_s_b_h}px`,
-        Z: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
+        Z: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
+        aa: `${_ctx.u_s_b_h}px`,
+        ab: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
       });
       return __returned__;
     };

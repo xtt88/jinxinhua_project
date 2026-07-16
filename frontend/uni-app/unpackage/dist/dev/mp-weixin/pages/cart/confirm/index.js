@@ -272,21 +272,22 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             remark: remarkText.value || void 0,
             items
           }));
-          const payResult = yield utils_services_order.payOrder(order.id);
+          const payResult = yield utils_services_order.payOrder(order.id, order.order_no);
           if (routeParams.value.mode === "cart") {
             api_cart.clearCheckoutItems();
           }
+          const orderId = payResult.order_id || order.id;
           common_vendor.index.navigateTo({
-            url: `/pages/order/result/index?order_id=${payResult.order_id}&status=success`,
+            url: `/pages/order/result/index?order_id=${orderId}&status=success`,
             fail() {
               common_vendor.index.redirectTo({
-                url: `/pages/order/index?pay_success=1&order_id=${payResult.order_id}`
+                url: `/pages/order/index?pay_success=1&order_id=${orderId}`
               });
             }
           });
         } catch (err) {
           common_vendor.index.showToast({
-            title: err.message || "支付失败",
+            title: err.message || "下单失败",
             icon: "none"
           });
         } finally {

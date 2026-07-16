@@ -9,6 +9,7 @@ const VIRTUAL_THRESHOLD = 30;
 const ITEM_HEIGHT = 140;
 const VIRTUAL_BUFFER = 4;
 const SELECTION_DEBOUNCE_MS = 300;
+const QTY_SYNC_DEBOUNCE_MS = 350;
 const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
   __name: "index",
   setup(__props) {
@@ -44,6 +45,9 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const appliedSearchKeyword = common_vendor.ref("");
     let selectionDebounceTimer = null;
     const pendingSelectionUpdates = /* @__PURE__ */ new Map();
+    const qtySyncTimers = /* @__PURE__ */ new Map();
+    const qtyPendingTargets = /* @__PURE__ */ new Map();
+    const qtyBusyMap = common_vendor.ref(new common_vendor.UTSJSONObject({}));
     const headerTotalHeight = common_vendor.computed(() => {
       return statusBarHeight.value + navBarHeight.value + TOOLBAR_HEIGHT + NAV_BAR_EXTRA_BOTTOM;
     });
@@ -344,6 +348,136 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         }
       });
     }
+    function isQtyBusy(id = null) {
+      return Boolean(qtyBusyMap.value[id]);
+    }
+    function setQtyBusy(id = null, busy = null) {
+      const next = new common_vendor.UTSJSONObject(Object.assign({}, qtyBusyMap.value));
+      if (busy) {
+        next[id] = true;
+      } else {
+        delete next[id];
+      }
+      qtyBusyMap.value = next;
+    }
+    function resolveMaxStock(item = null) {
+      const stock = Number(item.sku_stock);
+      if (Number.isFinite(stock) && stock > 0) {
+        return stock;
+      }
+      return null;
+    }
+    function isAtStockLimit(item = null) {
+      const max = resolveMaxStock(item);
+      if (max == null)
+        return false;
+      return Number(item.quantity) >= max;
+    }
+    function applyOptimisticQuantity(id = null, quantity = null) {
+      const index = cartItems.value.findIndex((row) => {
+        return row.id === id;
+      });
+      if (index < 0)
+        return null;
+      cartItems.value[index] = Object.assign(Object.assign({}, cartItems.value[index]), { quantity });
+    }
+    function scheduleQtySync(id = null, quantity = null) {
+      qtyPendingTargets.set(id, quantity);
+      const existing = common_vendor.UTS.mapGet(qtySyncTimers, id);
+      if (existing) {
+        clearTimeout(existing);
+      }
+      qtySyncTimers.set(id, setTimeout(() => {
+        flushQtySync(id);
+      }, QTY_SYNC_DEBOUNCE_MS));
+    }
+    function flushQtySync(id = null) {
+      return common_vendor.__awaiter(this, void 0, void 0, function* () {
+        qtySyncTimers.delete(id);
+        const quantity = common_vendor.UTS.mapGet(qtyPendingTargets, id);
+        qtyPendingTargets.delete(id);
+        if (quantity == null)
+          return Promise.resolve(null);
+        setQtyBusy(id, true);
+        try {
+          yield utils_services_cart.updateCartQuantity(id, quantity);
+        } catch (err) {
+          common_vendor.index.showToast({
+            title: err.message || "更新数量失败",
+            icon: "none"
+          });
+          yield loadCartList(new common_vendor.UTSJSONObject({ silent: true }));
+        } finally {
+          setQtyBusy(id, false);
+        }
+      });
+    }
+    function onQtyPlus(item = null) {
+      if (!isItemNormal(item) || isQtyBusy(item.id) || actionLoading.value)
+        return null;
+      const current = Math.max(1, Number(item.quantity) || 1);
+      const max = resolveMaxStock(item);
+      if (max != null && current >= max) {
+        common_vendor.index.showToast({ title: "已达库存上限", icon: "none" });
+        return null;
+      }
+      const next = max != null ? Math.min(current + 1, max) : current + 1;
+      applyOptimisticQuantity(item.id, next);
+      scheduleQtySync(item.id, next);
+    }
+    function onQtyMinus(item = null) {
+      if (!isItemNormal(item) || isQtyBusy(item.id) || actionLoading.value)
+        return null;
+      const current = Math.max(1, Number(item.quantity) || 1);
+      if (current <= 1) {
+        confirmRemoveCartItem(item);
+        return null;
+      }
+      const next = current - 1;
+      applyOptimisticQuantity(item.id, next);
+      scheduleQtySync(item.id, next);
+    }
+    function confirmRemoveCartItem(item = null) {
+      common_vendor.index.showModal(new common_vendor.UTSJSONObject({
+        title: "提示",
+        content: "是否从购物车移除该商品？",
+        confirmText: "移除",
+        cancelText: "取消",
+        success: (res) => {
+          if (res.confirm) {
+            removeCartItemById(item.id);
+          }
+        }
+      }));
+    }
+    function removeCartItemById(id = null) {
+      return common_vendor.__awaiter(this, void 0, void 0, function* () {
+        const timer = common_vendor.UTS.mapGet(qtySyncTimers, id);
+        if (timer) {
+          clearTimeout(timer);
+          qtySyncTimers.delete(id);
+        }
+        qtyPendingTargets.delete(id);
+        const snapshot = cartItems.value.slice();
+        cartItems.value = cartItems.value.filter((row) => {
+          return row.id !== id;
+        });
+        setQtyBusy(id, true);
+        actionLoading.value = true;
+        try {
+          yield utils_services_cart.deleteCartItem(id);
+        } catch (err) {
+          cartItems.value = snapshot;
+          common_vendor.index.showToast({
+            title: err.message || "移除失败",
+            icon: "none"
+          });
+        } finally {
+          setQtyBusy(id, false);
+          actionLoading.value = false;
+        }
+      });
+    }
     function onCheckout() {
       if (!canCheckout.value)
         return null;
@@ -481,11 +615,22 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             }, item.id)
           } : common_vendor.unref(utils_services_cart.getCartItemStatus)(item) === "off_shelf" ? {} : {
             n: common_vendor.t(formatPrice(item.min_price)),
-            o: common_vendor.t(item.quantity)
+            o: isQtyBusy(item.id) ? 1 : "",
+            p: common_vendor.o(($event) => {
+              return onQtyMinus(item);
+            }, item.id),
+            q: common_vendor.t(item.quantity),
+            r: isQtyBusy(item.id) || isAtStockLimit(item) ? 1 : "",
+            s: common_vendor.o(($event) => {
+              return onQtyPlus(item);
+            }, item.id),
+            t: isQtyBusy(item.id) ? 1 : "",
+            v: common_vendor.o(() => {
+            }, item.id)
           }, {
             m: common_vendor.unref(utils_services_cart.getCartItemStatus)(item) === "off_shelf",
-            p: item.id,
-            q: !isItemSelectable(item) ? 1 : ""
+            w: item.id,
+            x: !isItemSelectable(item) ? 1 : ""
           });
         }),
         y: useVirtualList.value
@@ -503,22 +648,22 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       }, isAllSelected.value ? {} : {}, {
         E: isAllSelected.value ? 1 : "",
         F: selectableItems.value.length === 0 ? 1 : "",
-        G: common_vendor.o(onSelectAllTap, "97"),
+        G: common_vendor.o(onSelectAllTap, "98"),
         H: selectableItems.value.length === 0 ? 1 : "",
-        I: common_vendor.o(onSelectAllTap, "71"),
+        I: common_vendor.o(onSelectAllTap, "6e"),
         J: !manageMode.value
       }, !manageMode.value ? {
         K: common_vendor.t(totalPriceText.value),
         L: common_vendor.t(selectedCount.value),
         M: !canCheckout.value ? 1 : "",
-        N: common_vendor.o(onCheckout, "65")
+        N: common_vendor.o(onCheckout, "ae")
       } : {}) : {}, {
         O: actionLoading.value
       }, actionLoading.value ? {
         P: common_vendor.o(() => {
-        }, "a5"),
+        }, "9a"),
         Q: common_vendor.o(() => {
-        }, "7c")
+        }, "64")
       } : {}, {
         R: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
         S: `${_ctx.u_s_b_h}px`,

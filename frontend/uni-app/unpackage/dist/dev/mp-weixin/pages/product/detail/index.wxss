@@ -373,6 +373,8 @@ page .sku-spec__chip--active.data-v-68868e63 {
 }
 page .sku-spec__chip--disabled.data-v-68868e63 {
   opacity: 0.4;
+  background-color: #f0eded;
+  pointer-events: none;
 }
 page .sku-spec__chip-text.data-v-68868e63 {
   font-size: 12px;
@@ -386,8 +388,43 @@ page .sku-spec__chip-text--active.data-v-68868e63 {
 page .sku-spec__chip-text--disabled.data-v-68868e63 {
   color: #717786;
 }
+page .sku-panel__footer.data-v-68868e63 {
+  flex-shrink: 0;
+  padding-top: 10px;
+  border-top: 1px solid #c1c6d7;
+}
+page .sku-panel__selection.data-v-68868e63 {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  margin-bottom: 8px;
+}
+page .sku-panel__selection-label.data-v-68868e63 {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: #414755;
+}
+page .sku-panel__selection-text.data-v-68868e63 {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: #1b1c1c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+page .sku-panel__selection-price.data-v-68868e63 {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #e32322;
+}
 page .sku-panel__confirm.data-v-68868e63 {
-  margin: 12px;
+  margin: 0 12px 12px;
   height: 40px;
   border-radius: 0.5rem;
   background-color: #e32322;

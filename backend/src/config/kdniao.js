@@ -16,7 +16,7 @@ const kdniaoConfig = {
 };
 
 const logisticsConfig = {
-  repo: getEnv("LOGISTICS_REPO", "memory"),
+  repo: getEnv("LOGISTICS_REPO", "mysql"),
   staleMinutes: Number(getEnv("LOGISTICS_STALE_MINUTES", "60")) || 60,
   refreshLockTtlSec: Number(getEnv("LOGISTICS_REFRESH_LOCK_TTL_SEC", "30")) || 30,
 };

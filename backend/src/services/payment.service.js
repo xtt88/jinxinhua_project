@@ -3,7 +3,7 @@ const { OrderStatus } = require("../constants/orderStatus");
 
 /**
  * 处理微信支付回调（需验证签名，此处为骨架，接入时补充验签逻辑）
- * 支付成功仅更新订单状态 pending_pay → pending_ship，不涉及发货字段
+ * 支付成功：pending_pay → pending_ship，并真实扣减 skus.stock、累加 products.sales_count
  *
  * @param {object} notifyPayload - 微信回调原始数据
  * @returns {Promise<{ handled: boolean, orderNo?: string, duplicate?: boolean }>}
@@ -33,12 +33,12 @@ async function handlePayNotify(notifyPayload) {
     throw err;
   }
 
-  await orderModel.updateStatus(order.id, OrderStatus.PENDING_SHIP, {
+  const result = await orderModel.markPaidAndDeductStock(order.id, {
     wx_pay_no: notifyPayload.transaction_id || null,
     pay_time: new Date(),
   });
 
-  return { handled: true, orderNo };
+  return { handled: true, orderNo, duplicate: Boolean(result.duplicate) };
 }
 
 module.exports = {

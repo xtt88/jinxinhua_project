@@ -685,6 +685,19 @@ async function listSkusByProduct(req, res, next) {
   }
 }
 
+/**
+ * B 端 SKU 分页列表
+ * GET /api/skus
+ */
+async function listSkus(req, res, next) {
+  try {
+    const data = await skuModel.findAdminList(req.query);
+    success(res, data);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function batchCreateSkus(req, res, next) {
   try {
     const productId = Number(req.params.productId);
@@ -789,6 +802,7 @@ module.exports = {
   downloadImportTemplate,
   batchImport,
   createSku,
+  listSkus,
   listSkusByProduct,
   batchCreateSkus,
   updateSku,

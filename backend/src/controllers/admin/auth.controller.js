@@ -71,14 +71,35 @@ async function login(req, res, next) {
 }
 
 /**
- * 当前管理员信息
+ * 当前管理员信息（优先查 staffs，env 账号回退 JWT）
  */
-function getMe(req, res) {
-  success(res, {
-    name: req.user.name ?? null,
-    phone: req.user.phone,
-    role: req.user.role,
-  });
+async function getMe(req, res, next) {
+  try {
+    const userId = Number(req.user?.id) || 0;
+    if (userId > 0) {
+      const staff = await adminModel.findById(userId);
+      if (staff) {
+        const role = adminModel.STAFF_ROLES.includes(staff.role)
+          ? staff.role
+          : "staff";
+        return success(res, {
+          id: staff.id,
+          name: staff.name ?? null,
+          phone: staff.phone,
+          role,
+        });
+      }
+    }
+
+    success(res, {
+      id: userId,
+      name: req.user?.name ?? null,
+      phone: req.user?.phone,
+      role: req.user?.role,
+    });
+  } catch (err) {
+    next(err);
+  }
 }
 
 module.exports = {

@@ -210,6 +210,39 @@ export function batchUpdateCartSelection(items) {
 }
 
 /**
+ * 更新购物车项数量
+ * @param {number} id
+ * @param {number} quantity 正整数（≥1）
+ */
+export function updateCartQuantity(id, quantity) {
+  const qty = Number(quantity);
+  if (!Number.isInteger(qty) || qty <= 0) {
+    return Promise.reject(new Error("数量必须为正整数"));
+  }
+
+  // TODO: 接口就绪后取消注释
+  // return request({
+  //   url: `/api/cart/${id}`,
+  //   method: "PUT",
+  //   data: { quantity: qty },
+  // }).then(unwrap);
+
+  const cartItems = loadMockCart();
+  const item = cartItems.find((row) => row.id === id);
+  if (!item) {
+    return Promise.reject(new Error("购物车项不存在"));
+  }
+  item.quantity = qty;
+  item.updated_at = new Date().toISOString();
+  saveMockCart(cartItems);
+  return Promise.resolve({
+    id: item.id,
+    product_id: item.product_id,
+    quantity: item.quantity,
+  });
+}
+
+/**
  * 删除购物车项
  * @param {number} id
  */

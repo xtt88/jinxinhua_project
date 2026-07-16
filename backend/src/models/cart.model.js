@@ -78,6 +78,25 @@ async function deleteById(id) {
   return result.affectedRows > 0;
 }
 
+/**
+ * 事务内清理用户购物车中已下单商品
+ * @param {import('mysql2/promise').PoolConnection} conn
+ * @param {number} userId
+ * @param {number[]} productIds
+ */
+async function deleteByUserAndProductIds(conn, userId, productIds) {
+  const ids = [...new Set((productIds || []).map(Number).filter(Boolean))];
+  if (!userId || ids.length === 0) {
+    return 0;
+  }
+  const [result] = await conn.query(
+    `DELETE FROM cart_items
+     WHERE user_id = ? AND product_id IN (${ids.map(() => "?").join(",")})`,
+    [userId, ...ids]
+  );
+  return result.affectedRows;
+}
+
 module.exports = {
   findByUserId,
   findByUserAndProduct,
@@ -85,4 +104,5 @@ module.exports = {
   addItem,
   updateQuantity,
   deleteById,
+  deleteByUserAndProductIds,
 };

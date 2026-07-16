@@ -47,6 +47,7 @@ export {
   addCartItem,
   updateCartSelection,
   batchUpdateCartSelection,
+  updateCartQuantity,
   deleteCartItem,
   batchDeleteCartItems,
   resolveCoverImg,

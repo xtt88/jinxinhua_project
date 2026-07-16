@@ -15,6 +15,7 @@ import OrderManagement from './pages/OrderManagement'
 import OrderDetail from './pages/OrderDetail'
 import Customers from './pages/Customers'
 import Settings from './pages/Settings'
+import { ORDER_STATUS } from './utils/orderStatus'
 
 function LoginGate() {
   const isAuthenticated = useAuthStore((state) => Boolean(state.token))
@@ -53,8 +54,8 @@ export default function App() {
               path="orders/refunds"
               element={
                 <OrderManagement
-                  initialStatusFilter={5}
-                  initialActiveCard={5}
+                  initialStatusFilter={ORDER_STATUS.REFUNDING}
+                  initialActiveCard={ORDER_STATUS.REFUNDING}
                 />
               }
             />

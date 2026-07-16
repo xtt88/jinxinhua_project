@@ -63,14 +63,16 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       });
     }
     function statusClass(status = null) {
-      const value = Number(status);
-      if (value === 3)
+      const value = utils_services_order.normalizeOrderStatus(status);
+      if (value === utils_services_order.OrderStatus.COMPLETED)
         return "order-search-card__status--success";
-      if (value === 2 || value === 1)
+      if (value === utils_services_order.OrderStatus.PENDING_SHIP || value === utils_services_order.OrderStatus.PENDING_RECEIVE) {
         return "order-search-card__status--primary";
-      if (value === 4 || value === 5 || value === 6)
+      }
+      if (value === utils_services_order.OrderStatus.CANCELLED || value === utils_services_order.OrderStatus.REFUNDING || value === utils_services_order.OrderStatus.REFUNDED) {
         return "order-search-card__status--muted";
-      if (value === 0)
+      }
+      if (value === utils_services_order.OrderStatus.PENDING_PAY)
         return "order-search-card__status--warning";
       return "";
     }

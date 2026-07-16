@@ -46,22 +46,12 @@ function removeStorage(key) {
 function getDefaultMockCart() {
   return [];
 }
-function getDefaultMockOrders() {
-  return [];
-}
 function loadMockCart() {
   const stored = readStorage(STORAGE_KEY_CART);
   return stored ?? getDefaultMockCart();
 }
 function saveMockCart(cartItems) {
   writeStorage(STORAGE_KEY_CART, cartItems);
-}
-function loadMockOrders() {
-  const stored = readStorage(STORAGE_KEY_ORDERS);
-  return stored ?? getDefaultMockOrders();
-}
-function saveMockOrders(orders) {
-  writeStorage(STORAGE_KEY_ORDERS, orders);
 }
 function resetTradeMockData() {
   removeStorage(STORAGE_KEY_CART);
@@ -72,6 +62,4 @@ if (typeof window !== "undefined") {
   window.resetTradeMockData = resetTradeMockData;
 }
 exports.loadMockCart = loadMockCart;
-exports.loadMockOrders = loadMockOrders;
 exports.saveMockCart = saveMockCart;
-exports.saveMockOrders = saveMockOrders;

@@ -556,6 +556,7 @@ async function onPayTap() {
       quantity: row.quantity,
     }));
 
+    // 测试阶段：不走微信支付，创建订单后直接模拟支付成功
     const order = await createOrder({
       address_id: preview.value.address.id,
       address_snap: preview.value.address,
@@ -563,23 +564,24 @@ async function onPayTap() {
       items,
     });
 
-      const payResult = await payOrder(order.id);
+    const payResult = await payOrder(order.id, order.order_no);
 
-      if (routeParams.value.mode === "cart") {
-        clearCheckoutItems();
-      }
+    if (routeParams.value.mode === "cart") {
+      clearCheckoutItems();
+    }
 
-      uni.navigateTo({
-      url: `/pages/order/result/index?order_id=${payResult.order_id}&status=success`,
+    const orderId = payResult.order_id || order.id;
+    uni.navigateTo({
+      url: `/pages/order/result/index?order_id=${orderId}&status=success`,
       fail() {
         uni.redirectTo({
-          url: `/pages/order/index?pay_success=1&order_id=${payResult.order_id}`,
+          url: `/pages/order/index?pay_success=1&order_id=${orderId}`,
         });
       },
     });
   } catch (err) {
     uni.showToast({
-      title: err.message || "支付失败",
+      title: err.message || "下单失败",
       icon: "none",
     });
   } finally {
