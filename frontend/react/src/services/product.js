@@ -401,6 +401,18 @@ export async function deleteProduct(id) {
   return request.delete(`/api/products/${id}`)
 }
 
+function isSameSkuAttributes(a, b) {
+  const left = a || {}
+  const right = b || {}
+  const leftKeys = Object.keys(left).sort()
+  const rightKeys = Object.keys(right).sort()
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every(
+    (key, index) =>
+      key === rightKeys[index] && String(left[key]) === String(right[key]),
+  )
+}
+
 /**
  * 创建单个 SKU
  * @param {{ product_id: number, price: number, stock: number, attributes: object, sku_code?: string, images?: string[] }} data
@@ -409,6 +421,15 @@ export async function createSku(data) {
   if (USE_MOCK) {
     await mockDelay()
     const skus = loadMockSkus()
+    const productId = Number(data.product_id)
+    const duplicate = skus.some(
+      (item) =>
+        item.product_id === productId &&
+        isSameSkuAttributes(item.attributes, data.attributes),
+    )
+    if (duplicate) {
+      throw new Error('该规格组合已存在，请修改规格后再添加')
+    }
     const nextSkuId = getNextSkuId(skus)
     const sku = {
       id: nextSkuId,

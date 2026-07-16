@@ -13,6 +13,7 @@ import {
   RightOutlined,
 } from '@ant-design/icons'
 import {
+  App,
   Button,
   Cascader,
   Empty,
@@ -28,7 +29,6 @@ import {
   Tabs,
   Tooltip,
   Upload,
-  message,
 } from 'antd'
 import PageLayout from '../../../components/PageLayout'
 import { USE_MOCK } from '../../../config/api'
@@ -128,6 +128,19 @@ function buildAttributesPayload(requiredSpecs, extraSpecs) {
     }
   }
   return attributes
+}
+
+/** 与后端 SKU 唯一约束一致：同一商品下规格键值组合不可重复 */
+function isSameAttributes(a, b) {
+  const left = a || {}
+  const right = b || {}
+  const leftKeys = Object.keys(left).sort()
+  const rightKeys = Object.keys(right).sort()
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every(
+    (key, index) =>
+      key === rightKeys[index] && String(left[key]) === String(right[key]),
+  )
 }
 
 function createExtraSpecKeyRules(form, fieldIndex) {
@@ -237,6 +250,7 @@ function resolveEffectiveCategoryPath(categoryPath, loadedCategoryId, categoryTr
 export default function AddProduct() {
   const navigate = useNavigate()
   const { id } = useParams()
+  const { message, modal } = App.useApp()
   const isEdit = !!id
   const [form] = Form.useForm()
   const [skuForm] = Form.useForm()
@@ -573,6 +587,18 @@ export default function AddProduct() {
         specValues.requiredSpecs,
         specValues.extraSpecs,
       )
+
+      const isDuplicate = skus.some((sku) =>
+        isSameAttributes(sku.attributes, attributes),
+      )
+      if (isDuplicate) {
+        modal.error({
+          title: '无法添加 SKU',
+          content: '该规格组合已存在，请修改规格后再添加',
+          okText: '知道了',
+        })
+        return
+      }
     }
 
     setSavingSku(true)
@@ -609,8 +635,19 @@ export default function AddProduct() {
       }
 
       closeSkuPanel()
-    } catch {
-      // request 层已 message.error
+    } catch (error) {
+      // ApiError 已由 request 层 message 提示；Mock 等其它错误在此补提示
+      if (error?.name === 'ApiError') return
+      const errorMsg = error?.message || 'SKU 保存失败，请稍后重试'
+      if (errorMsg.includes('规格组合已存在')) {
+        modal.error({
+          title: '无法添加 SKU',
+          content: errorMsg,
+          okText: '知道了',
+        })
+      } else {
+        message.error(errorMsg)
+      }
     } finally {
       setSavingSku(false)
     }
