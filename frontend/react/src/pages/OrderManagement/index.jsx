@@ -328,7 +328,7 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
         return
       }
       if (shipperNeedsCustomerName && !customerName.trim()) {
-        message.warning('该快递需填写寄件人手机尾号')
+        message.warning('该快递需填写寄件人尾号')
         return
       }
     }
@@ -695,7 +695,7 @@ export default function OrderManagement({ initialStatusFilter, initialActiveCard
             </div>
             {shipperNeedsCustomerName ? (
               <div className={styles.filterItem}>
-                <span className={styles.filterLabel}>手机尾号</span>
+                <span className={styles.filterLabel}>寄件人尾号</span>
                 <Input
                   placeholder="寄件人手机后 4 位"
                   value={customerName}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   DownloadOutlined,
+  EditOutlined,
   EnvironmentOutlined,
   PhoneOutlined,
   RollbackOutlined,
@@ -9,6 +10,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons'
 import {
+  Alert,
   Button,
   DatePicker,
   Descriptions,
@@ -17,10 +19,13 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Radio,
   Select,
+  Skeleton,
   Spin,
   Steps,
   Table,
+  Timeline,
   message,
 } from 'antd'
 import dayjs from 'dayjs'
@@ -29,9 +34,12 @@ import { formatProductDisplayName } from '../../services/product'
 import {
   exportOrders,
   getOrderDetail,
+  getOrderLogistics,
   shipOrder,
   updateOrderStatus,
   confirmDelivery,
+  updateShipTime,
+  unshipOrder,
 } from '../../services/order'
 import { getShippers } from '../../services/shipper'
 import {
@@ -43,8 +51,13 @@ import {
 } from '../../utils/orderStatus'
 import styles from './index.module.css'
 
-/** 自行配送 express_way */
+/** 配送方式 express_way */
+const EXPRESS_WAY_COURIER = 0
 const EXPRESS_WAY_SELF = 1
+
+/** 物流简化状态：3=已签收，4=问题件 */
+const LOGISTICS_STATE_SIGNED = 3
+const LOGISTICS_STATE_PROBLEM = 4
 
 const TONE_CLASS_MAP = {
   pending: styles.tonePending,
@@ -63,6 +76,12 @@ function formatDateTime(value) {
   if (!value) return null
   const parsed = dayjs(value)
   return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : null
+}
+
+function formatShipDate(value) {
+  if (!value) return null
+  const parsed = dayjs(value)
+  return parsed.isValid() ? parsed.format('YYYY-MM-DD') : String(value)
 }
 
 function formatAmount(fen) {
@@ -109,6 +128,239 @@ function CardTitle({ children }) {
   )
 }
 
+function LogisticsStateTag({ state, label }) {
+  if (!label) return null
+  let toneClass = styles.toneShipped
+  if (state === LOGISTICS_STATE_SIGNED) {
+    toneClass = styles.toneSuccess
+  } else if (state === LOGISTICS_STATE_PROBLEM) {
+    toneClass = styles.toneDanger
+  }
+  return (
+    <span className={`${styles.statusBadge} ${toneClass}`}>
+      {label}
+    </span>
+  )
+}
+
+function LogisticsTrackingCard({
+  order,
+  shipperNameMap,
+  logistics,
+  loading,
+  error,
+}) {
+  const trackingNo = order.tracking_no || '—'
+  const shipperCode = order.shipper_code || order.express_company
+  const shipperName =
+    (shipperCode && shipperNameMap[shipperCode]) ||
+    order.express_company ||
+    shipperCode ||
+    '—'
+  const lastUpdated = formatDateTime(logistics?.last_update_time)
+  const tracks = logistics?.tracks ?? []
+
+  return (
+    <div className={styles.card}>
+      {logistics?.delayed ? (
+        <Alert
+          className={styles.logisticsAlert}
+          type="warning"
+          showIcon
+          message={logistics.delay_hint || '物流信息暂时无法刷新'}
+        />
+      ) : null}
+
+      <div className={styles.logisticsCardHeader}>
+        <div className={styles.logisticsTitleBlock}>
+          <CardTitle>物流跟踪</CardTitle>
+          <p className={styles.logisticsMeta}>
+            <span>快递单号：{trackingNo}</span>
+            <span className={styles.logisticsMetaDivider} aria-hidden="true">
+              ·
+            </span>
+            <span>快递公司：{shipperName}</span>
+          </p>
+        </div>
+        <div className={styles.logisticsHeaderRight}>
+          {logistics?.state_label ? (
+            <LogisticsStateTag state={logistics.state} label={logistics.state_label} />
+          ) : null}
+          {lastUpdated ? (
+            <span className={styles.logisticsUpdatedAt}>最后更新于 {lastUpdated}</span>
+          ) : null}
+        </div>
+      </div>
+
+      {loading ? (
+        <Skeleton active paragraph={{ rows: 4 }} />
+      ) : error ? (
+        <Alert type="error" showIcon message={error} />
+      ) : logistics?.no_tracking ? (
+        <Empty description="暂无可查物流信息" />
+      ) : tracks.length === 0 ? (
+        <Empty description="暂无物流轨迹" />
+      ) : (
+        <Timeline
+          className={styles.logisticsTimeline}
+          mode="left"
+          items={tracks.map((track, index) => ({
+            key: `${track.time}-${index}`,
+            label: <span className={styles.timelineTrackTime}>{track.time}</span>,
+            children: <span className={styles.timelineTrackStation}>{track.station}</span>,
+          }))}
+        />
+      )}
+    </div>
+  )
+}
+
+function PendingFulfillmentCard() {
+  return (
+    <div className={styles.card}>
+      <CardTitle>配送安排</CardTitle>
+      <p className={styles.deliveryCompletedNote}>待发货，尚未选择配送方式</p>
+    </div>
+  )
+}
+
+function DeliveryScheduleCard({
+  order,
+  confirming,
+  unshipping,
+  onConfirmDelivery,
+  onUpdateShipTime,
+  onUnship,
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draftDate, setDraftDate] = useState(null)
+  const [submittingSchedule, setSubmittingSchedule] = useState(false)
+
+  const orderStatus = normalizeOrderStatus(order.status)
+  const shipDate = formatShipDate(order.ship_time)
+  const isPendingReceive = orderStatus === ORDER_STATUS.PENDING_RECEIVE
+  const isCompleted = orderStatus === ORDER_STATUS.COMPLETED
+  const canConfirm = Boolean(shipDate) && isPendingReceive
+  const canEditSchedule = isPendingReceive
+
+  const startEdit = (initialDate) => {
+    setDraftDate(initialDate ? dayjs(initialDate) : null)
+    setEditing(true)
+  }
+
+  const handleCancelEdit = () => {
+    setEditing(false)
+    setDraftDate(null)
+  }
+
+  const handleSubmitSchedule = async () => {
+    if (!draftDate || !draftDate.isValid()) {
+      message.error('请填写正确的日期格式')
+      return
+    }
+
+    setSubmittingSchedule(true)
+    try {
+      await onUpdateShipTime(dayjs(draftDate).format('YYYY-MM-DD'))
+      setEditing(false)
+      setDraftDate(null)
+    } catch {
+      // 错误提示由 request 拦截器或父级处理
+    } finally {
+      setSubmittingSchedule(false)
+    }
+  }
+
+  return (
+    <div className={styles.card}>
+      <CardTitle>配送安排</CardTitle>
+      <div className={styles.deliveryScheduleBody}>
+        {editing ? (
+          <div className={styles.deliveryScheduleEditRow}>
+            <DatePicker
+              className={styles.deliveryScheduleDatePicker}
+              value={draftDate}
+              onChange={setDraftDate}
+              placeholder="选择预计送达日期"
+            />
+            <Button
+              type="primary"
+              loading={submittingSchedule}
+              onClick={handleSubmitSchedule}
+            >
+              确认
+            </Button>
+            <Button disabled={submittingSchedule} onClick={handleCancelEdit}>
+              取消
+            </Button>
+          </div>
+        ) : (
+          <div className={styles.deliveryScheduleRow}>
+            <p className={styles.deliveryScheduleLine}>
+              预计送达时间：
+              {shipDate ? (
+                <span className={styles.deliveryScheduleValue}>{shipDate}</span>
+              ) : (
+                <span className={styles.deliverySchedulePending}>暂未排期</span>
+              )}
+            </p>
+            {canEditSchedule && !shipDate ? (
+              <Button type="link" className={styles.deliveryScheduleAction} onClick={() => startEdit(null)}>
+                填写排期
+              </Button>
+            ) : null}
+            {canEditSchedule && shipDate ? (
+              <Button
+                type="link"
+                className={styles.deliveryScheduleAction}
+                icon={<EditOutlined />}
+                onClick={() => startEdit(shipDate)}
+              >
+                修改
+              </Button>
+            ) : null}
+          </div>
+        )}
+
+        {isPendingReceive ? (
+          <div className={styles.deliveryScheduleActions}>
+            {canConfirm ? (
+              <Popconfirm
+                title="确认该订单已送达买家？"
+                description="此操作不可撤销"
+                okText="确认送达"
+                cancelText="取消"
+                onConfirm={onConfirmDelivery}
+              >
+                <Button type="primary" loading={confirming}>
+                  确认已送达
+                </Button>
+              </Popconfirm>
+            ) : null}
+            <Popconfirm
+              title="撤销发货后订单将退回待发货状态，需要重新选择配送方式并发货，确认撤销？"
+              okText="确认撤销"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={onUnship}
+            >
+              <Button danger loading={unshipping}>
+                撤销发货
+              </Button>
+            </Popconfirm>
+          </div>
+        ) : null}
+
+        {!canConfirm && isCompleted ? (
+          <p className={styles.deliveryCompletedNote}>
+            已于 {formatDateTime(order.updated_at) ?? '—'} 完成
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 export default function OrderDetail() {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -120,6 +372,11 @@ export default function OrderDetail() {
   const [shipSubmitting, setShipSubmitting] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [shipperOptions, setShipperOptions] = useState([])
+  const [logistics, setLogistics] = useState(null)
+  const [logisticsLoading, setLogisticsLoading] = useState(false)
+  const [logisticsError, setLogisticsError] = useState(null)
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false)
+  const [unshipping, setUnshipping] = useState(false)
 
   const loadOrder = useCallback(async () => {
     setLoading(true)
@@ -173,6 +430,56 @@ export default function OrderDetail() {
       cancelled = true
     }
   }, [id])
+
+  const shipperNameMap = useMemo(() => {
+    const map = {}
+    shipperOptions.forEach((item) => {
+      if (item?.code) {
+        map[item.code] = item.name
+      }
+    })
+    return map
+  }, [shipperOptions])
+
+  useEffect(() => {
+    if (
+      !order?.id ||
+      order.express_way == null ||
+      Number(order.express_way) === EXPRESS_WAY_SELF
+    ) {
+      setLogistics(null)
+      setLogisticsError(null)
+      setLogisticsLoading(false)
+      return undefined
+    }
+
+    let cancelled = false
+
+    async function fetchLogistics() {
+      setLogisticsLoading(true)
+      setLogisticsError(null)
+      try {
+        const data = await getOrderLogistics(order.id)
+        if (!cancelled) {
+          setLogistics(data)
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLogistics(null)
+          setLogisticsError(error?.message || '物流信息加载失败，请稍后重试')
+        }
+      } finally {
+        if (!cancelled) {
+          setLogisticsLoading(false)
+        }
+      }
+    }
+
+    fetchLogistics()
+    return () => {
+      cancelled = true
+    }
+  }, [order?.id, order?.express_way])
 
   const itemQuantity = useMemo(() => sumItemQuantity(order?.items), [order?.items])
   const statusMeta = useMemo(
@@ -258,6 +565,28 @@ export default function OrderDetail() {
 
   const orderStatus = order ? normalizeOrderStatus(order.status) : ''
   const isSelfDelivery = Number(order?.express_way) === EXPRESS_WAY_SELF
+  const isFulfillmentPending =
+    order?.express_way == null && orderStatus === ORDER_STATUS.PENDING_SHIP
+
+  const handleUnship = async () => {
+    setUnshipping(true)
+    try {
+      await unshipOrder(order.id)
+      message.success('已撤销发货，订单退回待发货状态')
+      await loadOrder()
+    } catch (error) {
+      const code = error?.code
+      if (code === 40404) {
+        navigate(ORDER_MANAGEMENT_PATH)
+        return
+      }
+      if (code === 44014) {
+        await loadOrder()
+      }
+    } finally {
+      setUnshipping(false)
+    }
+  }
 
   const handleRefund = async () => {
     try {
@@ -269,43 +598,128 @@ export default function OrderDetail() {
     }
   }
 
+  const handleUpdateShipTime = async (shipTime) => {
+    try {
+      await updateShipTime(order.id, shipTime)
+      message.success('排期已更新')
+      await loadOrder()
+    } catch (error) {
+      if (error?.code === 44012) {
+        await loadOrder()
+      }
+      throw error
+    }
+  }
+
   const handleConfirmDelivery = async () => {
+    setConfirmingDelivery(true)
     try {
       await confirmDelivery(order.id)
-      message.success('已确认配送完成')
+      message.success('已确认送达')
       await loadOrder()
-    } catch {
-      // 错误已由 request 拦截器提示
+    } catch (error) {
+      const code = error?.code
+      if (code === 44009) {
+        message.error('非自行配送订单')
+        return
+      }
+      if (code === 44010) {
+        message.error('请先完成仓库排期')
+        return
+      }
+      if (code === 44011) {
+        message.error('订单当前状态不支持此操作')
+        await loadOrder()
+        return
+      }
+      if (error?.name === 'ApiError') {
+        if (error.code === 44011) {
+          await loadOrder()
+        }
+        return
+      }
+      message.error(error?.message || '确认送达失败，请稍后重试')
+    } finally {
+      setConfirmingDelivery(false)
     }
+  }
+
+  const handleShipExpressWayChange = (event) => {
+    const way = Number(event.target.value)
+    if (way === EXPRESS_WAY_COURIER) {
+      shipForm.setFieldsValue({
+        ship_time: undefined,
+      })
+    } else if (way === EXPRESS_WAY_SELF) {
+      shipForm.setFieldsValue({
+        shipper_code: undefined,
+        tracking_no: undefined,
+        customer_name: undefined,
+      })
+    }
+  }
+
+  const handleOpenShipModal = () => {
+    shipForm.resetFields()
+    setShipOpen(true)
   }
 
   const handleShipSubmit = async () => {
     try {
       const values = await shipForm.validateFields()
+      const expressWay = Number(values.express_way)
+      if (expressWay !== EXPRESS_WAY_COURIER && expressWay !== EXPRESS_WAY_SELF) {
+        message.warning('请选择配送方式')
+        return
+      }
+
       setShipSubmitting(true)
-      if (isSelfDelivery) {
-        await shipOrder(order.id, {
-          ship_time: dayjs(values.ship_time).format('YYYY-MM-DD'),
-        })
-        message.success('排期成功')
+
+      if (expressWay === EXPRESS_WAY_SELF) {
+        const payload = { express_way: EXPRESS_WAY_SELF }
+        if (values.ship_time) {
+          const shipTime = dayjs(values.ship_time).format('YYYY-MM-DD')
+          if (!dayjs(shipTime, 'YYYY-MM-DD', true).isValid()) {
+            message.error('请填写正确的日期格式')
+            return
+          }
+          payload.ship_time = shipTime
+        }
+        await shipOrder(order.id, payload)
       } else {
         const shipperCode = Array.isArray(values.shipper_code)
           ? values.shipper_code[0]
           : values.shipper_code
-        await shipOrder(order.id, {
+        const payload = {
+          express_way: EXPRESS_WAY_COURIER,
           shipper_code: String(shipperCode || '').trim(),
           tracking_no: String(values.tracking_no || '').trim(),
-          ...(values.customer_name
-            ? { customer_name: String(values.customer_name).trim() }
-            : {}),
-        })
-        message.success('发货成功')
+        }
+        const shipper = shipperOptions.find((item) => item.code === payload.shipper_code)
+        if (shipper?.requireCustomerName && values.customer_name) {
+          payload.customer_name = String(values.customer_name).trim()
+        }
+        await shipOrder(order.id, payload)
       }
+
+      message.success('发货成功')
       setShipOpen(false)
       shipForm.resetFields()
       await loadOrder()
     } catch (error) {
       if (error?.errorFields) return
+      if (error?.name === 'ApiError') {
+        if (error.code === 44006) {
+          await loadOrder()
+        }
+        return
+      }
+      if (error?.code === 44006) {
+        message.error('订单状态不支持发货')
+        await loadOrder()
+        return
+      }
+      message.error(error?.message || '发货失败，请稍后重试')
     } finally {
       setShipSubmitting(false)
     }
@@ -379,20 +793,9 @@ export default function OrderDetail() {
         </Popconfirm>
       ) : null}
       {orderStatus === ORDER_STATUS.PENDING_SHIP ? (
-        <Button type="primary" icon={<SendOutlined />} onClick={() => setShipOpen(true)}>
-          {isSelfDelivery ? '排期配送' : '发货'}
+        <Button type="primary" icon={<SendOutlined />} onClick={handleOpenShipModal}>
+          发货
         </Button>
-      ) : null}
-      {orderStatus === ORDER_STATUS.PENDING_RECEIVE && isSelfDelivery ? (
-        <Popconfirm
-          title="确认配送已完成？"
-          description="确认后订单将标记为已完成。"
-          okText="确认完成"
-          cancelText="取消"
-          onConfirm={handleConfirmDelivery}
-        >
-          <Button type="primary">确认配送完成</Button>
-        </Popconfirm>
       ) : null}
     </div>
   )
@@ -553,12 +956,33 @@ export default function OrderDetail() {
                 </div>
               </div>
             </div>
+
+            {isSelfDelivery ? (
+              <DeliveryScheduleCard
+                order={order}
+                confirming={confirmingDelivery}
+                unshipping={unshipping}
+                onConfirmDelivery={handleConfirmDelivery}
+                onUpdateShipTime={handleUpdateShipTime}
+                onUnship={handleUnship}
+              />
+            ) : isFulfillmentPending ? (
+              <PendingFulfillmentCard />
+            ) : (
+              <LogisticsTrackingCard
+                order={order}
+                shipperNameMap={shipperNameMap}
+                logistics={logistics}
+                loading={logisticsLoading}
+                error={logisticsError}
+              />
+            )}
           </div>
         ) : null}
       </Spin>
 
       <Modal
-        title={isSelfDelivery ? '排期配送' : '发货'}
+        title="发货"
         open={shipOpen}
         onCancel={() => {
           setShipOpen(false)
@@ -566,63 +990,116 @@ export default function OrderDetail() {
         }}
         onOk={handleShipSubmit}
         confirmLoading={shipSubmitting}
-        okText={isSelfDelivery ? '确认排期' : '确认发货'}
+        okText="确认发货"
         destroyOnClose
       >
         <Form form={shipForm} layout="vertical" preserve={false}>
-          {isSelfDelivery ? (
-            <Form.Item
-              name="ship_time"
-              label="预计送达日期"
-              rules={[{ required: true, message: '请选择预计送达日期' }]}
+          <Form.Item
+            name="express_way"
+            label="配送方式"
+            rules={[{ required: true, message: '请选择配送方式' }]}
+          >
+            <Radio.Group
+              className={styles.shipExpressWayGroup}
+              onChange={handleShipExpressWayChange}
             >
-              <DatePicker style={{ width: '100%' }} placeholder="选择预计送达日期" />
-            </Form.Item>
-          ) : (
-            <>
-              <Form.Item
-                name="shipper_code"
-                label="快递公司"
-                rules={[{ required: true, message: '请选择快递公司' }]}
-              >
-                <Select
-                  showSearch
-                  placeholder="请选择快递公司"
-                  optionFilterProp="label"
-                  options={shipperOptions.map((item) => ({
-                    label: item.name,
-                    value: item.code,
-                  }))}
-                />
-              </Form.Item>
-              <Form.Item
-                name="tracking_no"
-                label="运单号"
-                rules={[{ required: true, whitespace: true, message: '请输入运单号' }]}
-              >
-                <Input placeholder="请输入运单号" />
-              </Form.Item>
-              <Form.Item
-                noStyle
-                shouldUpdate={(prev, next) => prev.shipper_code !== next.shipper_code}
-              >
-                {({ getFieldValue }) => {
-                  const code = getFieldValue('shipper_code')
-                  const shipper = shipperOptions.find((item) => item.code === code)
-                  if (!shipper?.requireCustomerName) return null
-                  return (
+              <Radio value={EXPRESS_WAY_COURIER}>快递发货</Radio>
+              <Radio value={EXPRESS_WAY_SELF}>自行配送</Radio>
+            </Radio.Group>
+          </Form.Item>
+
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, next) => prev.express_way !== next.express_way}
+          >
+            {({ getFieldValue }) => {
+              const expressWay = Number(getFieldValue('express_way'))
+
+              if (expressWay === EXPRESS_WAY_SELF) {
+                return (
+                  <Form.Item
+                    name="ship_time"
+                    label="预计送达日期"
+                    rules={[
+                      {
+                        validator: (_, value) => {
+                          if (!value) {
+                            return Promise.resolve()
+                          }
+                          return dayjs(value).isValid()
+                            ? Promise.resolve()
+                            : Promise.reject(new Error('请选择有效的日期'))
+                        },
+                      },
+                    ]}
+                  >
+                    <DatePicker
+                      className={styles.shipDatePicker}
+                      placeholder="选择预计送达日期（选填）"
+                    />
+                  </Form.Item>
+                )
+              }
+
+              if (expressWay === EXPRESS_WAY_COURIER) {
+                return (
+                  <>
                     <Form.Item
-                      name="customer_name"
-                      label="寄件人手机尾号"
-                      rules={[{ required: true, whitespace: true, message: '请填写手机尾号' }]}
+                      name="shipper_code"
+                      label="快递公司"
+                      rules={[{ required: true, message: '请选择快递公司' }]}
                     >
-                      <Input placeholder="寄件人手机后 4 位" maxLength={4} />
+                      <Select
+                        showSearch
+                        placeholder="请选择快递公司"
+                        optionFilterProp="label"
+                        options={shipperOptions.map((item) => ({
+                          label: item.name,
+                          value: item.code,
+                        }))}
+                      />
                     </Form.Item>
-                  )
-                }}
-              </Form.Item>
-            </>
-          )}
+                    <Form.Item
+                      name="tracking_no"
+                      label="运单号"
+                      rules={[
+                        { required: true, whitespace: true, message: '请输入运单号' },
+                      ]}
+                    >
+                      <Input placeholder="请输入运单号" />
+                    </Form.Item>
+                    <Form.Item
+                      noStyle
+                      shouldUpdate={(prev, next) => prev.shipper_code !== next.shipper_code}
+                    >
+                      {({ getFieldValue: getShipperCode }) => {
+                        const code = getShipperCode('shipper_code')
+                        const shipper = shipperOptions.find((item) => item.code === code)
+                        if (!shipper?.requireCustomerName) return null
+                        return (
+                          <Form.Item
+                            name="customer_name"
+                            label="寄件人尾号"
+                            rules={[
+                              {
+                                required: true,
+                                whitespace: true,
+                                message: '请填写寄件人尾号',
+                              },
+                            ]}
+                          >
+                            <Input placeholder="寄件人手机后 4 位" maxLength={4} />
+                          </Form.Item>
+                        )
+                      }}
+                    </Form.Item>
+                  </>
+                )
+              }
+
+              return null
+            }}
+          </Form.Item>
         </Form>
       </Modal>
     </PageLayout>

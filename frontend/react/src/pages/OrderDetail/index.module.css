@@ -317,9 +317,162 @@
   border-color: var(--color-error);
 }
 
+.logisticsAlert {
+  margin-bottom: var(--spacing-md);
+}
+
+.logisticsCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.logisticsTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.logisticsMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-sm-size);
+  line-height: var(--font-body-sm-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.logisticsMetaDivider {
+  color: var(--color-outline);
+}
+
+.logisticsHeaderRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+  flex-shrink: 0;
+}
+
+.logisticsUpdatedAt {
+  font-family: var(--font-family-base);
+  font-size: var(--font-label-sm-size);
+  line-height: var(--font-label-sm-line-height);
+  color: var(--color-on-surface-variant);
+  white-space: nowrap;
+}
+
+.logisticsTimeline :global(.ant-timeline-item-label) {
+  width: calc(var(--spacing-md) * 10) !important;
+}
+
+.timelineTrackTime {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-sm-size);
+  line-height: var(--font-body-sm-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.timelineTrackStation {
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface);
+}
+
+.deliveryScheduleBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+}
+
+.deliveryScheduleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.deliveryScheduleEditRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.deliveryScheduleDatePicker {
+  width: calc(var(--spacing-md) * 11);
+}
+
+.deliveryScheduleAction {
+  padding-inline: 0;
+  height: auto;
+}
+
+.deliveryScheduleActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.deliveryScheduleLine {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-md-size);
+  line-height: var(--font-body-md-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.deliveryScheduleValue {
+  margin-left: var(--spacing-xs);
+  color: var(--color-on-surface);
+  font-weight: var(--font-headline-sm-weight);
+}
+
+.deliverySchedulePending {
+  margin-left: var(--spacing-xs);
+  color: var(--color-on-surface-variant);
+  font-style: italic;
+}
+
+.deliveryCompletedNote {
+  margin: 0;
+  font-family: var(--font-family-base);
+  font-size: var(--font-body-sm-size);
+  line-height: var(--font-body-sm-line-height);
+  color: var(--color-on-surface-variant);
+}
+
+.shipExpressWayGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.shipDatePicker {
+  width: 100%;
+}
+
 @media (max-width: 960px) {
   .topGrid,
   .bottomGrid {
     grid-template-columns: 1fr;
+  }
+
+  .logisticsCardHeader {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .logisticsHeaderRight {
+    align-items: flex-start;
   }
 }

@@ -236,6 +236,36 @@ const MOCK_ORDERS = [
     items_count: 1,
     items_preview: { product_name: '维C亮肤精华', image: '' },
   },
+  {
+    id: 1006,
+    order_no: 'JX20250702100006006',
+    user_id: 15,
+    address_id: 5,
+    total_amount: 12800,
+    freight: 0,
+    pay_amount: 12800,
+    status: ORDER_STATUS.PENDING_RECEIVE,
+    pay_time: '2025-07-02 09:00:00',
+    created_at: '2025-07-02 08:55:00',
+    updated_at: '2025-07-02 10:00:00',
+    wx_pay_no: '4200002815202507021122334455',
+    remark: null,
+    express_way: 1,
+    express_company: null,
+    shipper_code: null,
+    tracking_no: null,
+    ship_time: '2025-07-05',
+    buyer_name: '周七',
+    buyer_phone: '13500135000',
+    address_snap: {
+      province: '广东省',
+      city: '广州市',
+      district: '天河区',
+      detail: '体育西路103号',
+    },
+    items_count: 1,
+    items_preview: { product_name: '玫瑰精华水', image: '' },
+  },
 ]
 
 let mockOrders = [...MOCK_ORDERS]
@@ -305,24 +335,91 @@ async function mockShipOrder(id, payload = {}) {
     throw new Error('订单不存在')
   }
   if (normalizeOrderStatus(mockOrders[index].status) !== ORDER_STATUS.PENDING_SHIP) {
-    throw new Error('当前订单状态不可发货')
+    const err = new Error('仅待发货订单可发货')
+    err.code = 44006
+    throw err
   }
+
+  const expressWay = Number(payload.express_way)
+  if (expressWay !== 0 && expressWay !== 1) {
+    const err = new Error('配送方式无效')
+    err.code = 44007
+    throw err
+  }
+
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+
+  if (expressWay === 1) {
+    const {
+      shipper_code,
+      tracking_no,
+      customer_name,
+    } = payload
+    if (
+      shipper_code !== undefined ||
+      tracking_no !== undefined ||
+      customer_name !== undefined
+    ) {
+      const err = new Error('自行配送订单无需填写快递信息')
+      err.code = 44007
+      throw err
+    }
+    const shipTimeRaw = payload.ship_time
+    let shipTime = null
+    if (
+      shipTimeRaw !== undefined &&
+      shipTimeRaw !== null &&
+      String(shipTimeRaw).trim() !== ''
+    ) {
+      shipTime = String(shipTimeRaw).trim()
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(shipTime)) {
+        const err = new Error('ship_time 格式须为 YYYY-MM-DD')
+        err.code = 44007
+        throw err
+      }
+    }
+    mockOrders[index] = {
+      ...mockOrders[index],
+      status: ORDER_STATUS.PENDING_RECEIVE,
+      express_way: 1,
+      ship_time: shipTime,
+      shipper_code: null,
+      express_company: null,
+      tracking_no: null,
+      customer_name: null,
+      updated_at: now,
+    }
+    return mockOrders[index]
+  }
+
+  const { ship_time } = payload
+  if (ship_time !== undefined) {
+    const err = new Error('快递发货订单无需填写 ship_time')
+    err.code = 44007
+    throw err
+  }
+
   const {
     shipper_code,
     express_company,
     tracking_no,
     customer_name,
-    ship_time,
   } = payload
-  const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  if (!shipper_code || !tracking_no) {
+    const err = new Error('发货时 shipper_code 与 tracking_no 为必填项')
+    err.code = 44007
+    throw err
+  }
+
   mockOrders[index] = {
     ...mockOrders[index],
     status: ORDER_STATUS.PENDING_RECEIVE,
+    express_way: 0,
     shipper_code: shipper_code || express_company || null,
     express_company: express_company || shipper_code || null,
     tracking_no: tracking_no || null,
     customer_name: customer_name || null,
-    ship_time: ship_time || now,
+    ship_time: null,
     updated_at: now,
   }
   return mockOrders[index]
@@ -336,13 +433,19 @@ async function mockConfirmDelivery(id) {
   }
   const order = mockOrders[index]
   if (Number(order.express_way) !== 1) {
-    throw new Error('仅自行配送订单可确认配送完成')
+    const err = new Error('非自行配送订单')
+    err.code = 44009
+    throw err
   }
   if (normalizeOrderStatus(order.status) !== ORDER_STATUS.PENDING_RECEIVE) {
-    throw new Error('仅待收货订单可确认配送完成')
+    const err = new Error('订单当前状态不支持此操作')
+    err.code = 44011
+    throw err
   }
   if (!order.ship_time) {
-    throw new Error('请先完成排期发货')
+    const err = new Error('请先完成仓库排期')
+    err.code = 44010
+    throw err
   }
   const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
   mockOrders[index] = {
@@ -351,6 +454,144 @@ async function mockConfirmDelivery(id) {
     updated_at: now,
   }
   return mockOrders[index]
+}
+
+async function mockUpdateShipTime(id, shipTime) {
+  await mockDelay()
+  const index = mockOrders.findIndex((item) => item.id === Number(id))
+  if (index === -1) {
+    throw new Error('订单不存在')
+  }
+  const order = mockOrders[index]
+  if (Number(order.express_way) !== 1) {
+    const err = new Error('该订单非自行配送，无法填写排期时间')
+    err.code = 44009
+    throw err
+  }
+  if (normalizeOrderStatus(order.status) !== ORDER_STATUS.PENDING_RECEIVE) {
+    const err = new Error('仅待收货订单可填写或修改排期时间')
+    err.code = 44012
+    throw err
+  }
+  const trimmed = String(shipTime || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const err = new Error('ship_time 为必填项，格式须为 YYYY-MM-DD')
+    err.code = 44007
+    throw err
+  }
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  mockOrders[index] = {
+    ...order,
+    ship_time: trimmed,
+    updated_at: now,
+  }
+  return mockOrders[index]
+}
+
+async function mockUnshipOrder(id) {
+  await mockDelay()
+  const index = mockOrders.findIndex((item) => item.id === Number(id))
+  if (index === -1) {
+    const err = new Error('订单不存在')
+    err.code = 40404
+    throw err
+  }
+  const order = mockOrders[index]
+  if (Number(order.express_way) !== 1) {
+    const err = new Error('该订单非自行配送，无法撤销发货')
+    err.code = 44009
+    throw err
+  }
+  if (normalizeOrderStatus(order.status) !== ORDER_STATUS.PENDING_RECEIVE) {
+    const err = new Error('仅待收货订单可撤销发货')
+    err.code = 44014
+    throw err
+  }
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  mockOrders[index] = {
+    ...order,
+    status: ORDER_STATUS.PENDING_SHIP,
+    express_way: null,
+    ship_time: null,
+    shipper_code: null,
+    express_company: null,
+    tracking_no: null,
+    customer_name: null,
+    updated_at: now,
+  }
+  return mockOrders[index]
+}
+
+const MOCK_LOGISTICS_BY_ORDER_ID = {
+  1003: {
+    state: 2,
+    state_label: '运输中',
+    tracks: [
+      { time: '2025-06-30 14:20:00', station: '快件到达【杭州转运中心】' },
+      { time: '2025-06-30 11:00:00', station: '快件已从【深圳转运中心】发出' },
+      { time: '2025-06-30 08:30:00', station: '顺丰速运已揽收' },
+    ],
+    last_update_time: '2025-06-30 14:20:00',
+    delayed: false,
+    delay_hint: null,
+    no_tracking: false,
+    api_request_count: 2,
+    is_subscribed: 1,
+    subscribe_time: '2025-06-30 11:00:00',
+  },
+  1005: {
+    state: 3,
+    state_label: '已签收',
+    tracks: [
+      { time: '2025-07-01 08:00:00', station: '快件已签收，签收人：本人签收' },
+      { time: '2025-06-29 16:00:00', station: '快件到达【上海浦东营业点】' },
+      { time: '2025-06-28 09:00:00', station: '中通快递已揽收' },
+    ],
+    last_update_time: '2025-07-01 08:00:00',
+    delayed: false,
+    delay_hint: null,
+    no_tracking: false,
+    api_request_count: 5,
+    is_subscribed: 0,
+    subscribe_time: '2025-06-28 09:00:00',
+  },
+}
+
+async function mockGetOrderLogistics(id) {
+  await mockDelay()
+  const order = mockOrders.find((item) => item.id === Number(id))
+  if (!order) {
+    throw new Error('订单不存在')
+  }
+  if (Number(order.express_way) !== 0) {
+    return {
+      state: null,
+      state_label: null,
+      tracks: [],
+      last_update_time: null,
+      delayed: false,
+      delay_hint: null,
+      no_tracking: true,
+      api_request_count: 0,
+      is_subscribed: 0,
+      subscribe_time: null,
+    }
+  }
+  if (MOCK_LOGISTICS_BY_ORDER_ID[order.id]) {
+    return MOCK_LOGISTICS_BY_ORDER_ID[order.id]
+  }
+  return {
+    state: 0,
+    state_label: '无轨迹',
+    tracks: [],
+    last_update_time: null,
+    delayed: false,
+    delay_hint: null,
+    no_tracking: !order.tracking_no,
+    api_request_count: 0,
+    is_subscribed: 0,
+    subscribe_time: null,
+  }
 }
 
 /**
@@ -409,6 +650,56 @@ export async function confirmDelivery(id) {
     return mockConfirmDelivery(id)
   }
   return request.post(`/api/orders/${id}/confirm-delivery`, {}, { headers: ADMIN_HEADERS })
+}
+
+/**
+ * 填写 / 修改自行配送排期时间
+ * @param {number | string} id
+ * @param {string} shipTime YYYY-MM-DD
+ */
+export async function updateShipTime(id, shipTime) {
+  if (USE_MOCK) {
+    return mockUpdateShipTime(id, shipTime)
+  }
+  return request.patch(
+    `/api/orders/${id}/ship-time`,
+    { ship_time: shipTime },
+    { headers: ADMIN_HEADERS },
+  )
+}
+
+/**
+ * 撤销自行配送发货（pending_receive → pending_ship）
+ * @param {number | string} id
+ */
+export async function unshipOrder(id) {
+  if (USE_MOCK) {
+    return mockUnshipOrder(id)
+  }
+  return request.post(`/api/orders/${id}/unship`, {}, { headers: ADMIN_HEADERS })
+}
+
+/**
+ * 获取订单物流轨迹（B 端）
+ * @param {number | string} orderId
+ * @returns {Promise<{
+ *   state: number | null,
+ *   state_label: string | null,
+ *   tracks: { time: string, station: string }[],
+ *   last_update_time: string | null,
+ *   delayed: boolean,
+ *   delay_hint: string | null,
+ *   no_tracking: boolean,
+ *   api_request_count: number,
+ *   is_subscribed: number,
+ *   subscribe_time: string | null
+ * }>}
+ */
+export async function getOrderLogistics(orderId) {
+  if (USE_MOCK) {
+    return mockGetOrderLogistics(orderId)
+  }
+  return request.get(`/api/orders/${orderId}/logistics`, { headers: ADMIN_HEADERS })
 }
 
 /**
