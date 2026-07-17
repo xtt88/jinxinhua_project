@@ -82,7 +82,7 @@ describe("logistics.service", () => {
     delete require.cache[orderNotifyPath];
   });
 
-  it("自行配送订单应返回 no_tracking 结构", async () => {
+  it("自行配送订单 B 端应返回 no_tracking 结构", async () => {
     const data = await logisticsService.getLogisticsForOrder({
       order_no: "JX001",
       express_way: 1,
@@ -91,6 +91,46 @@ describe("logistics.service", () => {
     assert.equal(data.no_tracking, true);
     assert.equal(data.state, null);
     assert.deepEqual(data.tracks, []);
+  });
+
+  it("C 端 getTracksForClient 仅返回 tracks，不含 state/last_update_time", async () => {
+    await memoryRepo.createOnShip({
+      order_no: "JX-C1",
+      logistic_code: "SF0001",
+      shipper_code: "SF",
+    });
+    await memoryRepo.updateByOrderNo("JX-C1", {
+      state: 2,
+      last_update_time: new Date(),
+      tracks_json: [
+        { AcceptTime: "2026-07-01 10:00:00", AcceptStation: "已发车" },
+      ],
+    });
+
+    const data = await logisticsService.getTracksForClient({
+      order_no: "JX-C1",
+      express_way: 0,
+      status: "pending_receive",
+    });
+
+    assert.equal(data.no_tracking, false);
+    assert.equal(data.state, undefined);
+    assert.equal(data.last_update_time, undefined);
+    assert.equal(data.state_label, undefined);
+    assert.deepEqual(data.tracks, [
+      { time: "2026-07-01 10:00:00", station: "已发车" },
+    ]);
+  });
+
+  it("C 端自行配送 getTracksForClient 仅返回 tracks + no_tracking", async () => {
+    const data = await logisticsService.getTracksForClient({
+      order_no: "JX-C2",
+      express_way: 1,
+      status: "pending_receive",
+    });
+    assert.equal(data.no_tracking, true);
+    assert.deepEqual(data.tracks, []);
+    assert.equal(data.state, undefined);
   });
 
   it("onOrderShipped 应写入 tracks 并订阅成功", async () => {

@@ -80,9 +80,8 @@ function isStale(lastUpdateTime) {
 
 /**
  * 从 orders 权威履约字段构建快递鸟查询参数
- *（track 可作为兜底：历史数据仅写过轨迹表时）
  * @param {object} order
- * @param {object|null} [track]
+ * @param {object|null} [track] B 端兜底：历史数据仅写过轨迹表时
  */
 function buildKdniaoParamsFromOrder(order, track = null) {
   return {
@@ -355,10 +354,10 @@ async function refreshFromKdniao(order, track) {
 }
 
 /**
- * 构建前端安全响应（不含 error_message）
+ * 构建 B 端物流响应（可含 state / last_update_time；不含 error_message）
  * @param {object} params
  */
-function buildClientResponse({
+function buildAdminLogisticsResponse({
   state,
   tracks,
   lastUpdateTime,
@@ -377,7 +376,48 @@ function buildClientResponse({
 }
 
 /**
- * 查询订单物流（读缓存 + 可选兜底刷新）
+ * C 端物流占位（未发货 / 自行配送）
+ * 红线：仅暴露 tracks，不依赖 order_logistics_tracks 其他字段
+ */
+function emptyTracksForClient({ noTracking = false, hint = null } = {}) {
+  const payload = {
+    tracks: [],
+    no_tracking: !!noTracking,
+  };
+  if (hint) {
+    payload.hint = hint;
+  }
+  return payload;
+}
+
+/**
+ * C 端查询物流轨迹：仅 SELECT tracks_json，不做缓存刷新、不读其他字段
+ * @param {object} order
+ * @returns {Promise<{ tracks: Array, no_tracking: boolean, hint?: string }|null>}
+ */
+async function getTracksForClient(order) {
+  if (!order) {
+    return null;
+  }
+
+  if (order.express_way !== ExpressWay.COURIER) {
+    return emptyTracksForClient({ noTracking: true });
+  }
+
+  const repo = getLogisticsTrackRepo();
+  const row = await repo.findTracksJsonByOrderNo(order.order_no);
+  if (!row) {
+    return emptyTracksForClient();
+  }
+
+  return {
+    tracks: formatTracksForClient(row.tracks_json),
+    no_tracking: false,
+  };
+}
+
+/**
+ * B 端查询订单物流（读缓存 + 可选兜底刷新；可依赖轨迹表状态字段）
  * @param {object} order
  */
 async function getLogisticsForOrder(order) {
@@ -386,7 +426,7 @@ async function getLogisticsForOrder(order) {
   }
 
   if (order.express_way !== ExpressWay.COURIER) {
-    return buildClientResponse({
+    return buildAdminLogisticsResponse({
       state: null,
       tracks: [],
       lastUpdateTime: null,
@@ -421,14 +461,14 @@ async function getLogisticsForOrder(order) {
   }
 
   if (!track) {
-    return buildClientResponse({
+    return buildAdminLogisticsResponse({
       state: LogisticsState.NONE,
       tracks: [],
       lastUpdateTime: null,
     });
   }
 
-  return buildClientResponse({
+  return buildAdminLogisticsResponse({
     state: track.state,
     tracks: formatTracksForClient(track.tracks_json),
     lastUpdateTime: track.last_update_time,
@@ -440,7 +480,9 @@ module.exports = {
   onOrderShipped,
   subscribeAfterShip,
   handleCallback,
+  getTracksForClient,
   getLogisticsForOrder,
+  emptyTracksForClient,
   tryUnsubscribeOnTerminalStatus,
   cancelSubscription,
   buildTracksFingerprint,

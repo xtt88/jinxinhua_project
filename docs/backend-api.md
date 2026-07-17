@@ -2,8 +2,8 @@
 
 > 扫描范围：`backend/src` 全部路由与 Controller  
 > 全局前缀：`/api`（见 `app.js`）  
-> 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）；物流回调在 Host 分流之前挂载，两端均可达  
-> 文档更新日期：2026-07-15（物流轨迹查询 / 快递鸟回调；新增更新地址 `PUT /api/user/addresses/:id`）
+> 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）；物流路由（`/api/logistics/*`）在 Host 分流之前挂载，两端均可达
+> 文档更新日期：2026-07-16（按现网 `orders` / `order_logistics_tracks` 表结构核对物流与订单接口；补全 `GET /api/logistics/track`）
 
 | 端 | 域名 / 标识 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@
 - 无注释/废弃路由
 - 健康检查接口（`/health`、`/health/db`）归入文末「运维接口」，不计入业务接口统计
 
-**统计：** C 端业务接口 **21** 个，B 端业务接口 **26** 个，跨端公开 **1** 个，合计 **48** 个（不含运维 2 个）
+**统计：** C 端业务接口 **21** 个，B 端业务接口 **26** 个，跨端公开 **1** 个，跨端鉴权 **1** 个，合计 **49** 个（不含运维 2 个）
 
 ---
 
@@ -135,7 +135,10 @@
 
 1. B 端 `POST /ship`（`express_way=0`）成功后：镜像写入 `order_logistics_tracks`，并订阅快递鸟在途监控（失败不回滚发货）
 2. 快递鸟推送 `POST /api/logistics/kdn-callback`：验签后更新轨迹；若简化态为已签收，则将订单 `pending_receive` → `completed`
-3. C/B 端 `GET /api/orders/:id/logistics`：读库内轨迹缓存；缓存过期时可能触发快递鸟即时查询兜底刷新（同样可在签收时完成订单）
+3. C 端 `GET /api/orders/:id/logistics`（及详情内嵌 `logistics`）：**仅读取** `tracks_json` 展示轨迹，不查询/不依赖轨迹表其他字段，不做即时查询兜底
+4. B 端 `GET /api/orders/:id/logistics`：读库内轨迹缓存；缓存过期时可能触发快递鸟即时查询兜底刷新（同样可在签收时完成订单）
+
+> **C 端红线：** 订单页相关接口除 `tracks_json`（出参映射为 `tracks`）外，绝对不读取 `order_logistics_tracks` 的 `state` / `last_update_time` / 单号镜像等字段。快递单号等履约展示以 `orders` 表为准。
 
 > 轨迹条目在库内保留快递鸟字段名（`AcceptTime` / `AcceptStation`）；接口出参映射为 `time` / `station`，字段名为 `tracks`（不是原始 `Traces`）。
 
@@ -525,9 +528,9 @@
 | `page` | number | 当前页 |
 | `pageSize` | number | 每页条数 |
 
-**OrderSummary：** `id, order_no, user_id, total_amount, pay_amount, status, express_way, shipper_code, tracking_no, ship_time, pay_time, created_at, updated_at`
+**OrderSummary：** `id, order_no, user_id, total_amount, pay_amount, status, express_way, tracking_no, ship_time, pay_time, created_at, updated_at`
 
-> C 端列表/详情/创建/取消响应 **不返回** `customer_name`（寄件人手机尾号，B 端履约内部字段）。其余配送相关字段（`express_way`、`shipper_code`、`tracking_no`、`ship_time`）对买家可见。
+> C 端列表/详情/创建/取消响应 **不返回** `shipper_code`、`customer_name`（均为 B 端履约内部字段）。买家可见配送字段：`express_way`、`tracking_no`、`ship_time`。
 
 **归属：** `controllers/client/order.controller.js` → `getList`
 
@@ -543,8 +546,8 @@
 | Body | `items[].product_id` | number | 是 | 商品 ID |
 | Body | `items[].quantity` | number | 是 | 正整数 |
 | Body | `items[].sku_id` | number | 否 | SKU ID（有则预扣库存） |
-| Body | `address_id` | number | 否 | 收货地址 ID |
-| Body | `address_snap` | object | 否 | 地址快照 |
+| Body | `address_id` | number | 否* | 收货地址 ID；与 `address_snap` 至少解析出一份有效地址（现网 `orders.address_id` / `address_snap` 均非空） |
+| Body | `address_snap` | object | 否* | 地址快照；无 `address_id` 时须传完整快照 |
 | Body | `remark` | string | 否 | 备注 |
 
 **错误 `44005` 出参 `data` 示例：**
@@ -563,22 +566,21 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 商品 ID 为 203 的商品，它的 express_way 是 1（线下配送）。
 “您的订单中包含多种配送方式（商品101、102为普通快递，商品203为同城闪送），请拆单或统一选择配送方式”
 
-**出参 `data`：** Order 完整对象（不含 `customer_name`）
+**出参 `data`：** Order 对象（不含 `shipper_code` / `customer_name`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | number | 订单 ID |
 | `order_no` | string | 订单号（格式 `JX{timestamp}{rand}`） |
 | `user_id` | number | 用户 ID |
-| `address_id` | number \| null | 地址 ID |
-| `address_snap` | object \| null | 地址快照 |
+| `address_id` | number | 地址 ID（现网 `orders.address_id` 非空） |
+| `address_snap` | object | 地址快照（现网 `orders.address_snap` 非空） |
 | `total_amount` | number | 商品总额 |
 | `freight` | number | 运费（当前固定 0） |
 | `pay_amount` | number | 应付金额 |
 | `status` | string | 初始为 `pending_pay` |
 | `express_way` | number | 0=快递发货，1=自行配送（取自商品） |
 | `tracking_no` | string \| null | 快递单号 |
-| `shipper_code` | string \| null | 快递公司编码（快递鸟 ShipperCode） |
 | `ship_time` | string \| null | 预计送达日（`YYYY-MM-DD`，自行配送） |
 | `pay_time` | string \| null | 支付时间 |
 | `wx_pay_no` | string \| null | 微信支付单号 |
@@ -598,7 +600,9 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**出参 `data`：** Order + `items: OrderItem[]`（Order 字段同 POST 创建出参；不含 `customer_name`）
+**出参 `data`：** Order + `items: OrderItem[]` + `logistics`（Order 字段同 POST 创建出参；不含 `customer_name` / `shipper_code`）
+
+已发货（`pending_receive` / `completed`）时 `logistics` 来自 `order_logistics_tracks.tracks_json`；未发货返回空占位。结构同下方 `GET /api/orders/:id/logistics`（仅 `tracks` / `no_tracking`，可选 `hint`）。
 
 **OrderItem：**
 
@@ -636,7 +640,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**出参 `data`：** 更新后的 Order（`status=cancelled`，不含 `customer_name`）
+**出参 `data`：** 更新后的 Order（`status=cancelled`，不含 `shipper_code` / `customer_name`）
 
 **归属：** `controllers/client/order.controller.js` → `cancelOrder`
 
@@ -646,7 +650,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 
 #### GET `/api/orders/:id/logistics`
 
-查询订单物流轨迹（需 JWT，仅本人）。读 `order_logistics_tracks` 缓存；若轨迹未终态且 `last_update_time` 超过配置阈值（默认 60 分钟），会加锁兜底调用快递鸟即时查询并回写。
+查询订单物流轨迹（需 JWT，仅本人）。**仅读取** `order_logistics_tracks.tracks_json` 并映射为 `tracks`；不查询、不依赖、不返回该表其他字段（如 `state` / `last_update_time`）；不做快递鸟即时查询兜底。轨迹由订阅推送回写。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -656,40 +660,32 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `state` | number \| null | 简化物流状态，见 §1.3；自行配送时为 `null` |
-| `state_label` | string \| null | 状态中文标签；自行配送时为 `null` |
 | `tracks` | `{ time: string, station: string }[]` | 轨迹列表（由快递鸟 `Traces` 映射；`time`←`AcceptTime`，`station`←`AcceptStation`） |
-| `last_update_time` | string \| null | 最近一次成功写入/刷新时间 |
-| `delayed` | boolean | 本次兜底刷新失败或快递鸟返回不成功时为 `true` |
-| `delay_hint` | string \| null | `delayed=true` 时为「物流信息可能稍有延迟」，否则 `null` |
-| `no_tracking` | boolean | `express_way≠0`（自行配送等）时为 `true`，表示无可查物流 |
+| `no_tracking` | boolean | `express_way≠0`（自行配送等）或未发货占位时为 `true` |
+| `hint` | string | 可选；未发货时为「商家尚未发货」 |
 
-**自行配送示例：**
+**自行配送 / 未发货示例：**
 
 ```json
 {
-  "state": null,
-  "state_label": null,
   "tracks": [],
-  "last_update_time": null,
-  "delayed": false,
-  "delay_hint": null,
-  "no_tracking": true
+  "no_tracking": true,
+  "hint": "商家尚未发货"
 }
 ```
 
 **错误码：** `44001`（无效 id）、`404` + 订单不存在（非本人或无此单）
 
-> 不返回 `error_message` 等内部排查字段。
+> 不返回 `state` / `state_label` / `last_update_time` / `error_message` 等字段。
 
 **归属：** `controllers/client/order.controller.js` → `getLogistics`  
-**服务：** `services/logistics.service.js` → `getLogisticsForOrder`
+**服务：** `services/logistics.service.js` → `getTracksForClient`
 
 ---
 
 #### GET `/api/shippers`
 
-支持的快递公司列表（公开，无需 JWT）。供 C 端订单详情将 `shipper_code` 映射为中文名称。
+支持的快递公司列表（公开，无需 JWT）。C/B 两端均可访问；B 端发货表单必用。C 端订单接口本身不返回 `shipper_code`，本列表主要用于 B 端编码↔名称映射与 `requireCustomerName` 校验提示。
 
 **出参 `data`：** `Shipper[]`
 
@@ -697,7 +693,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 |---|---|---|
 | `code` | string | 快递鸟 ShipperCode（提交用） |
 | `name` | string | 中文名称（展示用） |
-| `requireCustomerName` | boolean | 发货时是否需填 `customer_name`（C 端仅展示，发货校验在 B 端） |
+| `requireCustomerName` | boolean | 发货时是否需填 `customer_name`（发货校验在 B 端） |
 
 **归属：** `controllers/shippers.controller.js` → `getList`  
 **路由：** `routes/shippers.routes.js`
@@ -1142,7 +1138,7 @@ attributes_hash = SHA256(hashInput)
 | Query | `pageSize` | number | 否 | 默认 20，最大 100 |
 
 **出参 `data`：** `{ list, total, page, pageSize }`  
-**list 项字段：** OrderSummary 字段 + `wx_pay_no`、`shipper_code`、`customer_name`
+**list 项字段：** `id, order_no, user_id, total_amount, pay_amount, status, express_way, tracking_no, shipper_code, customer_name, ship_time, pay_time, wx_pay_no, created_at, updated_at`
 
 **归属：** `controllers/admin/order.controller.js` → `getList`
 
@@ -1152,7 +1148,7 @@ attributes_hash = SHA256(hashInput)
 
 订单详情（含明细，不限用户）。
 
-**出参 `data`：** Order + `items: OrderItem[]`（**含** `customer_name` 等完整履约字段，与 C 端裁剪策略不同）
+**出参 `data`：** Order + `items: OrderItem[]` + `logistics`（**含** `shipper_code` / `customer_name` 等完整履约字段，与 C 端裁剪策略不同；`logistics` 结构同下方 B 端物流接口）
 
 **归属：** `controllers/admin/order.controller.js` → `getDetail`
 
@@ -1207,13 +1203,23 @@ B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已�
 
 #### GET `/api/orders/:id/logistics`
 
-查询订单物流轨迹（需 JWT + Admin，不限下单用户）。业务逻辑与 C 端同名接口一致（`getLogisticsForOrder`）。
+查询订单物流轨迹（需 JWT + Admin，不限下单用户）。读库内轨迹缓存；缓存过期时可兜底即时查询。出参含 `state` / `state_label` / `last_update_time` 等（与 C 端精简结构不同）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**出参 `data`：** 同 C 端 `GET /api/orders/:id/logistics`
+**出参 `data`：**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `state` | number \| null | 简化物流状态，见 §1.3；自行配送时为 `null` |
+| `state_label` | string \| null | 状态中文标签；自行配送时为 `null` |
+| `tracks` | `{ time: string, station: string }[]` | 轨迹列表 |
+| `last_update_time` | string \| null | 最近一次成功写入/刷新时间 |
+| `delayed` | boolean | 本次兜底刷新失败时为 `true` |
+| `delay_hint` | string \| null | `delayed=true` 时的提示文案 |
+| `no_tracking` | boolean | 自行配送等无可查物流时为 `true` |
 
 **错误码：** `44001`（无效 id）、`404` + 订单不存在
 
@@ -1253,7 +1259,7 @@ Query 参数同 `GET /api/products`（`category_id`、`status`、`keyword` 等�
 
 Query 参数同 B 端 `GET /api/orders`。
 
-**出参 `data`：** OrderSummary[]
+**出参 `data`：** 订单数组（字段同 B 端 `GET /api/orders` 的 list 项，含 `shipper_code` / `customer_name` / `wx_pay_no`；无分页包装，最多 10000 条）
 
 **归属：** `controllers/admin/export.controller.js` → `exportOrders`
 
@@ -1269,11 +1275,47 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ---
 
-## 四、跨端公开接口（1）
+## 四、跨端接口（2）
 
-> 挂载于 Host 分流之前（`routes/index.js`），C/B 域名均可访问；计入上文「跨端公开」，不计入 C/B 分项统计。
+> 挂载于 Host 分流之前（`routes/index.js`），C/B 域名均可访问；不计入 C/B 分项统计。  
+> `GET /api/logistics/track` 需 JWT；`POST /api/logistics/kdn-callback` 公开（DataSign 验签）。
 
-### 4.1 物流回调模块
+### 4.1 物流查询（需 JWT）
+
+#### GET `/api/logistics/track`
+
+按订单号查询物流（需 JWT）。普通用户仅可查本人订单；员工角色可查任意订单。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Query | `order_no` | string | 是 | 系统订单号 |
+
+**行为差异：**
+
+| 调用方 | 物流数据来源 | 出参物流字段 |
+|---|---|---|
+| 普通用户（C） | 仅读 `order_logistics_tracks.tracks_json` | 同 C 端 `GET /api/orders/:id/logistics`（`tracks` / `no_tracking`，可选 `hint`） |
+| 员工（B） | 缓存 + 可选即时查询兜底 | 同 B 端 `GET /api/orders/:id/logistics`（含 `state` / `state_label` 等）；额外返回 `shipper_code` |
+
+**出参 `data` 公共字段：**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `order_no` | string | 订单号 |
+| `order_id` | number | 订单 ID |
+| `tracking_no` | string \| null | 快递单号（来自 `orders.tracking_no`） |
+| … | | 其余字段按上表 C/B 差异展开 |
+
+未发货（非 `pending_receive` / `completed`）时不查轨迹表，返回对应端的空占位，并仍带上 `order_no` / `order_id` / `tracking_no`。
+
+**错误码：** `1001`（缺 `order_no`）、`404` + 订单不存在（含非本人）
+
+**归属：** `controllers/logistics.controller.js` → `trackByOrderNo`  
+**路由：** `routes/logistics.routes.js`
+
+---
+
+### 4.2 物流回调模块（公开）
 
 #### POST `/api/logistics/kdn-callback`
 
@@ -1406,10 +1448,11 @@ Query 参数同 B 端 `GET /api/orders`。
 | GET | `/api/export/orders` | JWT+Admin | `admin/export.controller` → `exportOrders` |
 | POST | `/api/upload/image` | JWT+Admin | `upload.controller` → `uploadImage` |
 
-### 跨端公开（1）
+### 跨端（2）
 
 | 方法 | 路由 | 鉴权 | Controller 方法 |
 |---|---|---|---|
+| GET | `/api/logistics/track` | JWT（员工可查任意单） | `logistics.controller` → `trackByOrderNo` |
 | POST | `/api/logistics/kdn-callback` | 无（DataSign 验签） | `logistics.controller` → `kdnCallback` |
 
 ---
@@ -1419,7 +1462,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | 路由文件 | 挂载路径 | 适用端 |
 |---|---|---|
 | `routes/health.routes.js` | `/api` | C 端 / B 端 |
-| `routes/logistics.routes.js` | `/api/logistics` | 跨端公开（Host 分流前） |
+| `routes/logistics.routes.js` | `/api/logistics` | 跨端（`track` 需 JWT；`kdn-callback` 公开） |
 | `routes/client/auth.routes.js` | `/api/auth` | C 端 |
 | `routes/client/product.routes.js` | `/api/products` | C 端 |
 | `routes/client/cart.routes.js` | `/api/cart` | C 端 |
@@ -1505,48 +1548,57 @@ Query 参数同 B 端 `GET /api/orders`。
 
 ### 8.5 `orders`
 
-| 字段 | 类型 | 可空 | 说明 |
-|---|---|---|---|
-| `id` | int | 否 | 主键，自增 |
-| `order_no` | varchar(32) | 否 | 订单号 |
-| `user_id` | int | 否 | 用户 ID |
-| `address_id` | int | 是 | 收货地址 ID |
-| `address_snap` | json | 是 | 下单时地址快照 |
-| `total_amount` | decimal(10,2) | 否 | 商品总额 |
-| `freight` | decimal(10,2) | 否 | 运费 |
-| `pay_amount` | decimal(10,2) | 否 | 实付金额 |
-| `status` | enum | 否 | 见 §1.3 |
-| `express_way` | tinyint | 否 | 0=快递发货，1=自行配送 |
-| `tracking_no` | varchar(100) | 是 | 快递单号 |
-| `shipper_code` | varchar | 是 | 快递鸟 ShipperCode |
-| `customer_name` | varchar | 是 | 寄件人手机尾号（B 端履约字段，C 端接口不返回） |
-| `ship_time` | date | 是 | 预计送达日（自行配送） |
-| `pay_time` | datetime | 是 | 支付时间 |
-| `wx_pay_no` | varchar(64) | 是 | 微信支付单号 |
-| `remark` | varchar(255) | 是 | 用户备注 |
-| `created_at` | datetime | 否 | 创建时间 |
-| `updated_at` | datetime | 否 | 更新时间 |
+> 列顺序与现网 MySQL 一致（履约字段在 `express_way` 之前）。
+
+| 字段 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | int | 否 | — | 主键，自增 |
+| `order_no` | varchar(32) | 否 | — | 订单号（唯一） |
+| `user_id` | int | 否 | — | 用户 ID |
+| `address_id` | int | 否 | — | 收货地址 ID |
+| `address_snap` | json | 否 | — | 下单时地址快照 |
+| `total_amount` | decimal(10,2) | 否 | — | 商品总额 |
+| `freight` | decimal(10,2) | 是 | `0.00` | 运费 |
+| `pay_amount` | decimal(10,2) | 否 | — | 实付金额 |
+| `status` | enum | 是 | `pending_pay` | 见 §1.3 |
+| `tracking_no` | varchar(100) | 是 | — | 快递单号 |
+| `shipper_code` | varchar(20) | 是 | — | 快递鸟 ShipperCode |
+| `customer_name` | varchar(20) | 是 | — | 寄件人手机尾号（B 端履约字段，C 端接口不返回） |
+| `express_way` | tinyint | 是 | `0` | 0=快递发货，1=自行配送 |
+| `pay_time` | datetime | 是 | — | 支付时间 |
+| `ship_time` | date | 是 | — | 预计送达日（自行配送） |
+| `wx_pay_no` | varchar(64) | 是 | — | 微信支付单号 |
+| `remark` | varchar(255) | 是 | — | 用户备注 |
+| `created_at` | datetime | 是 | `CURRENT_TIMESTAMP` | 创建时间 |
+| `updated_at` | datetime | 是 | `CURRENT_TIMESTAMP ON UPDATE` | 更新时间 |
+
+**索引：** `PRIMARY(id)`；`order_no` 唯一；`idx_user_id(user_id)`；`idx_order_no(order_no)`；`address_id`
+
+> `address_id` / `address_snap` 现网为 **NOT NULL**：下单须解析出有效地址后写入。  
+> C 端订单接口 **不返回** `shipper_code`、`customer_name`（见 `CLIENT_ORDER_SELECT_FIELDS` / `sanitizeOrderForClient`）；快递公司编码以 B 端履约与轨迹表镜像为准。
 
 ### 8.6 `order_logistics_tracks`
 
-> 建表脚本：`backend/scripts/create_order_logistics_tracks.sql`。`logistic_code` / `shipper_code` 为发货时自 `orders` 镜像，权威来源仍是 `orders`。
+> 建表脚本：`backend/scripts/create_order_logistics_tracks.sql`。`logistic_code` / `shipper_code` 为发货时自 `orders.tracking_no` / `orders.shipper_code` 镜像，权威来源仍是 `orders`。
 
-| 字段 | 类型 | 可空 | 说明 |
-|---|---|---|---|
-| `id` | int | 否 | 主键，自增 |
-| `order_no` | varchar(32) | 否 | 关联 `orders.order_no`（唯一） |
-| `logistic_code` | varchar(50) | 否 | 快递单号镜像 |
-| `shipper_code` | varchar(20) | 是 | 快递公司编码镜像 |
-| `state` | tinyint | 否 | 简化物流状态，见 §1.3，默认 0 |
-| `raw_state` | int | 是 | 快递鸟原始 State |
-| `last_update_time` | datetime | 是 | 最近一次成功获取数据时间 |
-| `tracks_json` | json | 是 | 完整轨迹 `[{ "AcceptTime", "AcceptStation" }]` |
-| `api_request_count` | int | 否 | 即时查询累计次数（计费监控） |
-| `is_subscribed` | tinyint | 否 | 是否开启在途监控订阅 |
-| `subscribe_time` | datetime | 是 | 订阅成功时间 |
-| `error_message` | text | 是 | 最近一次 API 报错（**禁止透传前端**） |
-| `created_at` | datetime | 否 | 创建时间 |
-| `updated_at` | datetime | 否 | 更新时间 |
+| 字段 | 类型 | 可空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | int | 否 | — | 主键，自增 |
+| `order_no` | varchar(32) | 否 | — | 关联 `orders.order_no`（唯一，一单一条） |
+| `logistic_code` | varchar(50) | 否 | — | 快递单号（对应 `orders.tracking_no`） |
+| `shipper_code` | varchar(20) | 是 | — | 快递公司编码镜像（如 SF、YTO） |
+| `state` | tinyint | 否 | `0` | 简化物流状态，见 §1.3 |
+| `raw_state` | int | 是 | — | 快递鸟原始 State |
+| `last_update_time` | datetime | 是 | — | 最近一次成功获取数据时间 |
+| `tracks_json` | json | 是 | — | 完整轨迹 `[{ "AcceptTime", "AcceptStation" }]` |
+| `api_request_count` | int | 否 | `0` | 即时查询累计次数（计费监控） |
+| `is_subscribed` | tinyint | 否 | `0` | 是否开启在途监控订阅：0=否，1=是 |
+| `subscribe_time` | datetime | 是 | — | 订阅成功时间 |
+| `error_message` | text | 是 | — | 最近一次 API 报错（**禁止透传前端**） |
+| `created_at` | datetime | 是 | `CURRENT_TIMESTAMP` | 创建时间 |
+| `updated_at` | datetime | 是 | `CURRENT_TIMESTAMP ON UPDATE` | 更新时间 |
+
+**索引：** `PRIMARY(id)`；`uk_order_no(order_no)` 唯一；`idx_logistic_code(logistic_code)`；`idx_last_update(last_update_time)`
 
 ### 8.7 业务流程速览
 
@@ -1564,11 +1616,12 @@ products.attribute_keys（含扩展规格维度）
 
 ```
 POST /ship (express_way=0)
-        ↓ 写 orders 发货字段 + pending_receive
-onOrderShipped → order_logistics_tracks + 快递鸟订阅(8008)
-        ↓ 推送 / 查询兜底
-tracks 更新；签收(state=3) → orders.completed
-GET /orders/:id/logistics → tracks[{ time, station }]
+        ↓ 写 orders.tracking_no / shipper_code / customer_name + pending_receive
+onOrderShipped → order_logistics_tracks（镜像 logistic_code / shipper_code）+ 快递鸟订阅(8008)
+        ↓ 推送 kdn-callback / B 端查询兜底
+tracks_json / state 更新；签收(state=3) → orders.completed
+GET /orders/:id/logistics（C）或 GET /logistics/track（用户）→ 仅 tracks_json → tracks[{ time, station }]
+GET /orders/:id/logistics（B）或 GET /logistics/track（员工）→ 缓存 + 可选即时查询 → 含 state / tracks
 ```
 
 **Postman 本地测试提醒：** B 端请求须加 Header `X-Admin-Host: 1`。

@@ -20,6 +20,7 @@
 /**
  * @typedef {object} LogisticsTrackRepository
  * @property {(orderNo: string) => Promise<LogisticsTrackRecord|null>} findByOrderNo
+ * @property {(orderNo: string) => Promise<{tracks_json: Array|null}|null>} findTracksJsonByOrderNo
  * @property {(logisticCode: string) => Promise<LogisticsTrackRecord|null>} findByLogisticCode
  * @property {(payload: {order_no: string, logistic_code: string, shipper_code: string|null}) => Promise<LogisticsTrackRecord>} createOnShip
  * @property {(orderNo: string, patch: Partial<LogisticsTrackRecord>) => Promise<LogisticsTrackRecord|null>} updateByOrderNo

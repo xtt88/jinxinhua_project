@@ -33,8 +33,8 @@
       "list": [
         {
           "id": 0,
-          "name": "pages/user/index",
-          "pathName": "pages/user/index",
+          "name": "pages/order/search/index",
+          "pathName": "pages/order/search/index",
           "query": ""
         }
       ]

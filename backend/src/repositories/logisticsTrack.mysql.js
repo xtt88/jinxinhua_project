@@ -46,6 +46,27 @@ async function findByOrderNo(orderNo) {
   return formatRow(rows[0] || null);
 }
 
+/**
+ * C 端专用：仅读取 tracks_json，禁止依赖本表其他字段
+ * @param {string} orderNo
+ * @returns {Promise<{ tracks_json: Array|null }|null>}
+ */
+async function findTracksJsonByOrderNo(orderNo) {
+  const pool = getPool();
+  const [rows] = await pool.query(
+    `SELECT tracks_json
+     FROM order_logistics_tracks
+     WHERE order_no = ?
+     LIMIT 1`,
+    [orderNo]
+  );
+  const row = rows[0];
+  if (!row) {
+    return null;
+  }
+  return { tracks_json: parseTracksJson(row.tracks_json) };
+}
+
 async function findByLogisticCode(logisticCode) {
   const pool = getPool();
   const [rows] = await pool.query(
@@ -180,6 +201,7 @@ async function incrementApiRequestCount(orderNo) {
 
 module.exports = {
   findByOrderNo,
+  findTracksJsonByOrderNo,
   findByLogisticCode,
   createOnShip,
   findByOrderNoWithConn,

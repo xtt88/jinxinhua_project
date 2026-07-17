@@ -10,6 +10,8 @@ const { STAFF_ROLES } = require("../models/admin.model");
  * 按订单号实时物流查询（读本地缓存，过期则调第三方更新）
  * GET /api/logistics/track?order_no=
  * 需 JWT；普通用户仅可查本人订单，员工可查任意订单。
+ * - C 端：仅返回 tracks（只读 tracks_json）
+ * - 员工：完整物流（可含 state / 缓存刷新）
  * 未发货（非 pending_receive / completed）不查轨迹表，返回占位。
  */
 async function trackByOrderNo(req, res, next) {
@@ -41,15 +43,21 @@ async function trackByOrderNo(req, res, next) {
     }
 
     if (!orderService.shouldLoadLogistics(order.status)) {
+      const empty = isStaff
+        ? orderService.emptyLogisticsForPendingShip()
+        : orderService.emptyTracksForPendingShip();
       return success(res, {
         order_no: order.order_no,
         order_id: order.id,
         tracking_no: order.tracking_no,
-        ...orderService.emptyLogisticsForPendingShip(),
+        ...empty,
       });
     }
 
-    const data = await logisticsService.getLogisticsForOrder(order);
+    const data = isStaff
+      ? await logisticsService.getLogisticsForOrder(order)
+      : await logisticsService.getTracksForClient(order);
+
     const payload = {
       order_no: order.order_no,
       order_id: order.id,

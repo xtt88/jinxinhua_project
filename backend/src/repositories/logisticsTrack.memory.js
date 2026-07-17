@@ -35,6 +35,19 @@ async function findByOrderNo(orderNo) {
   return clone(store.get(orderNo) || null);
 }
 
+/** C 端专用：仅返回 tracks_json */
+async function findTracksJsonByOrderNo(orderNo) {
+  const record = store.get(orderNo);
+  if (!record) {
+    return null;
+  }
+  return {
+    tracks_json: record.tracks_json
+      ? record.tracks_json.map((item) => ({ ...item }))
+      : null,
+  };
+}
+
 async function findByLogisticCode(logisticCode) {
   for (const record of store.values()) {
     if (record.logistic_code === logisticCode) {
@@ -114,6 +127,7 @@ function __resetForTests() {
 
 module.exports = {
   findByOrderNo,
+  findTracksJsonByOrderNo,
   findByLogisticCode,
   createOnShip,
   updateByOrderNo,

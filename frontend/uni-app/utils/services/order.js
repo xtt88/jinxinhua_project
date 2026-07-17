@@ -95,17 +95,6 @@ export const ORDER_STATUS_TABS = [
   },
 ];
 
-/** 筛选弹窗可选状态 */
-export const ORDER_FILTER_OPTIONS = [
-  { value: OrderStatus.PENDING_PAY, label: "待付款" },
-  { value: OrderStatus.PENDING_SHIP, label: "待发货" },
-  { value: OrderStatus.PENDING_RECEIVE, label: "待收货" },
-  { value: OrderStatus.COMPLETED, label: "交易成功" },
-  { value: OrderStatus.CANCELLED, label: "交易关闭" },
-  { value: OrderStatus.REFUNDING, label: "退款中" },
-  { value: OrderStatus.REFUNDED, label: "已退款" },
-];
-
 /**
  * 订单状态展示文案
  * @param {string|number} status
@@ -203,13 +192,10 @@ function normalizeOrderRow(raw) {
 }
 
 /**
- * 将 Tab / 筛选条件解析为后端 status 查询串
- * 筛选优先于 Tab；多状态用逗号连接
+ * 将 Tab 条件解析为后端 status 查询串
+ * 多状态用逗号连接
  */
-function resolveListStatusQuery({ tabKey, statusFilters } = {}) {
-  if (Array.isArray(statusFilters) && statusFilters.length > 0) {
-    return statusFilters.map(normalizeOrderStatus).filter(Boolean).join(",");
-  }
+function resolveListStatusQuery({ tabKey } = {}) {
   const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
   if (tab?.statuses?.length) {
     return tab.statuses.join(",");
@@ -219,7 +205,7 @@ function resolveListStatusQuery({ tabKey, statusFilters } = {}) {
 
 /**
  * 获取订单列表（分页，走真实后端）
- * @param {{ page?: number, pageSize?: number, tabKey?: string, statusFilters?: string[], keyword?: string }} params
+ * @param {{ page?: number, pageSize?: number, tabKey?: string, keyword?: string }} params
  */
 export async function fetchOrderList(params = {}) {
   const page = Math.max(1, Number(params.page) || 1);

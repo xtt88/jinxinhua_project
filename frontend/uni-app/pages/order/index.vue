@@ -39,12 +39,6 @@
       </scroll-view>
 
       <view class="order-toolbar">
-        <view class="order-toolbar__left">
-          <view class="order-toolbar__btn" @tap="onFilterTap">
-            <uni-icons type="tune" :size="16" :color="iconMutedColor" />
-            <text class="order-toolbar__btn-text">筛选</text>
-          </view>
-        </view>
         <text class="order-toolbar__count">共{{ totalCount }}个订单</text>
       </view>
 
@@ -156,47 +150,6 @@
     </view>
 
     <view
-      v-if="filterVisible"
-      class="order-filter-mask"
-      :style="filterMaskStyle"
-      @tap="closeFilterPanel"
-    >
-      <view class="order-filter-panel" @tap.stop>
-        <view class="order-filter-panel__header">
-          <text class="order-filter-panel__title">订单状态筛选</text>
-        </view>
-        <view class="order-filter-panel__chips">
-          <view
-            v-for="option in filterOptions"
-            :key="option.value"
-            class="order-filter-chip"
-            :class="{
-              'order-filter-chip--active': isDraftFilterSelected(option.value),
-            }"
-            @tap="toggleDraftFilter(option.value)"
-          >
-            <text
-              class="order-filter-chip__text"
-              :class="{
-                'order-filter-chip__text--active': isDraftFilterSelected(option.value),
-              }"
-            >
-              {{ option.label }}
-            </text>
-          </view>
-        </view>
-        <view class="order-filter-panel__footer">
-          <view class="order-filter-panel__reset" @tap="resetDraftFilters">
-            <text class="order-filter-panel__reset-text">重置</text>
-          </view>
-          <view class="order-filter-panel__confirm" @tap="confirmFilters">
-            <text class="order-filter-panel__confirm-text">确认</text>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <view
       v-if="addingCartOrderId"
       class="order-action-mask"
       @tap.stop
@@ -214,7 +167,6 @@ import {
   getOrderStatusLabel,
   normalizeOrderStatus,
   OrderStatus,
-  ORDER_FILTER_OPTIONS,
   ORDER_STATUS_TABS,
 } from "@/api/order.js";
 import {
@@ -228,13 +180,10 @@ const ACTION_DEBOUNCE_MS = 300;
 const VIRTUAL_THRESHOLD = 20;
 const ORDER_CARD_HEIGHT = 196;
 const VIRTUAL_BUFFER = 4;
-const TABS_SECTION_HEIGHT = 52;
-const TOOLBAR_SECTION_HEIGHT = 40;
 
 const iconMutedColor = DS_OUTLINE;
 
 const statusTabs = ORDER_STATUS_TABS;
-const filterOptions = ORDER_FILTER_OPTIONS;
 
 function readLayoutMetrics() {
   const info = uni.getSystemInfoSync();
@@ -277,10 +226,7 @@ const hasLoadedOnce = ref(false);
 
 const activeTabKey = ref("all");
 const activeTabScrollId = ref("order-tab-all");
-const statusFilters = ref([]);
-const draftStatusFilters = ref([]);
 
-const filterVisible = ref(false);
 const addingCartOrderId = ref(null);
 
 const scrollTop = ref(0);
@@ -302,15 +248,6 @@ const headerStyle = computed(() => ({
 
 const bodyStyle = computed(() => ({
   paddingTop: `${headerTotalHeight.value}px`,
-}));
-
-const filterPanelTop = computed(
-  () =>
-    headerTotalHeight.value + TABS_SECTION_HEIGHT + TOOLBAR_SECTION_HEIGHT
-);
-
-const filterMaskStyle = computed(() => ({
-  top: `${filterPanelTop.value}px`,
 }));
 
 const useVirtualList = computed(() => orders.value.length > VIRTUAL_THRESHOLD);
@@ -417,7 +354,6 @@ async function loadOrders(options = {}) {
       page: currentPage.value,
       pageSize: PAGE_SIZE,
       tabKey: activeTabKey.value,
-      statusFilters: statusFilters.value,
     });
 
     const list = Array.isArray(data.list) ? data.list : [];
@@ -464,52 +400,6 @@ function onTabChange(key) {
   runDebounced(() => {
     activeTabKey.value = key;
     activeTabScrollId.value = `order-tab-${key}`;
-    statusFilters.value = [];
-    loadOrders({ reset: true });
-  });
-}
-
-function onFilterTap() {
-  runDebounced(() => {
-    draftStatusFilters.value = [...statusFilters.value];
-    filterVisible.value = true;
-  });
-}
-
-function closeFilterPanel() {
-  filterVisible.value = false;
-}
-
-function isDraftFilterSelected(value) {
-  return draftStatusFilters.value.includes(normalizeOrderStatus(value));
-}
-
-function toggleDraftFilter(value) {
-  const status = normalizeOrderStatus(value);
-  if (!status) return;
-  const index = draftStatusFilters.value.indexOf(status);
-  if (index >= 0) {
-    draftStatusFilters.value = draftStatusFilters.value.filter(
-      (row) => row !== status
-    );
-  } else {
-    draftStatusFilters.value = [...draftStatusFilters.value, status];
-  }
-}
-
-function resetDraftFilters() {
-  draftStatusFilters.value = [];
-}
-
-function confirmFilters() {
-  runDebounced(() => {
-    statusFilters.value = [...draftStatusFilters.value];
-    // 自定义筛选生效时回到「全部」Tab，避免与 Tab 状态冲突
-    if (statusFilters.value.length > 0) {
-      activeTabKey.value = "all";
-      activeTabScrollId.value = "order-tab-all";
-    }
-    filterVisible.value = false;
     loadOrders({ reset: true });
   });
 }
@@ -690,29 +580,9 @@ onShow(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: 10px $ds-container-padding;
   background-color: $ds-surface-container-lowest;
-}
-
-.order-toolbar__left {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 16px;
-}
-
-.order-toolbar__btn {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-}
-
-.order-toolbar__btn-text {
-  font-size: $ds-font-category-size;
-  line-height: $ds-font-category-line-height;
-  color: $ds-on-surface-variant;
 }
 
 .order-toolbar__count {
@@ -935,106 +805,6 @@ onShow(() => {
   line-height: $ds-font-category-line-height;
   color: $ds-on-surface;
   box-shadow: $ds-shadow-sm;
-}
-
-.order-filter-mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 200;
-  background-color: rgba($ds-inverse-surface, 0.35);
-}
-
-.order-filter-panel {
-  width: 100%;
-  padding: 20px $ds-card-inner-padding $ds-card-inner-padding;
-  border-radius: 0 0 $ds-rounded-lg $ds-rounded-lg;
-  background-color: $ds-surface-container-lowest;
-  box-shadow: $ds-shadow-sm;
-  box-sizing: border-box;
-}
-
-.order-filter-panel__header {
-  padding-top: 4px;
-  padding-bottom: 16px;
-}
-
-.order-filter-panel__title {
-  display: block;
-  font-size: $ds-font-section-header-size;
-  font-weight: $ds-font-section-header-weight;
-  line-height: $ds-font-section-header-line-height;
-  color: $ds-on-surface;
-}
-
-.order-filter-panel__chips {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.order-filter-chip {
-  padding: 6px 12px;
-  border-radius: $ds-rounded-full;
-  border: 1px solid $ds-outline-variant;
-  background-color: $ds-surface-container-lowest;
-}
-
-.order-filter-chip--active {
-  border-color: $ds-primary;
-  background-color: $ds-primary;
-}
-
-.order-filter-chip__text {
-  font-size: $ds-font-label-sm-size;
-  line-height: $ds-font-label-sm-line-height;
-  color: $ds-on-surface-variant;
-}
-
-.order-filter-chip__text--active {
-  color: $ds-on-primary;
-}
-
-.order-filter-panel__footer {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.order-filter-panel__reset,
-.order-filter-panel__confirm {
-  flex: 1;
-  height: 40px;
-  border-radius: $ds-rounded-full;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.order-filter-panel__reset {
-  border: 1px solid $ds-outline-variant;
-  background-color: $ds-surface-container-lowest;
-}
-
-.order-filter-panel__confirm {
-  background-color: $ds-primary;
-}
-
-.order-filter-panel__reset-text {
-  font-size: $ds-font-category-size;
-  line-height: $ds-font-category-line-height;
-  color: $ds-on-surface;
-}
-
-.order-filter-panel__confirm-text {
-  font-size: $ds-font-category-size;
-  font-weight: $ds-font-category-active-weight;
-  line-height: $ds-font-category-line-height;
-  color: $ds-on-primary;
 }
 
 .order-action-mask {

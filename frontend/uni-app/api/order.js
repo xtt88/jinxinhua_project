@@ -20,5 +20,4 @@ export {
   ORDER_ADDRESS_SELECT_KEY,
   OrderStatus,
   ORDER_STATUS_TABS,
-  ORDER_FILTER_OPTIONS,
 } from "@/utils/services/order.js";

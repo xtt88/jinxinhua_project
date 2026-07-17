@@ -12,14 +12,11 @@ const ACTION_DEBOUNCE_MS = 300;
 const VIRTUAL_THRESHOLD = 20;
 const ORDER_CARD_HEIGHT = 196;
 const VIRTUAL_BUFFER = 4;
-const TABS_SECTION_HEIGHT = 52;
-const TOOLBAR_SECTION_HEIGHT = 40;
 const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
   __name: "index",
   setup(__props) {
     const iconMutedColor = styles_designTokens.DS_OUTLINE;
     const statusTabs = utils_services_order.ORDER_STATUS_TABS;
-    const filterOptions = utils_services_order.ORDER_FILTER_OPTIONS;
     function readLayoutMetrics() {
       var _a;
       const info = common_vendor.index.getSystemInfoSync();
@@ -53,9 +50,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const hasLoadedOnce = common_vendor.ref(false);
     const activeTabKey = common_vendor.ref("all");
     const activeTabScrollId = common_vendor.ref("order-tab-all");
-    const statusFilters = common_vendor.ref([]);
-    const draftStatusFilters = common_vendor.ref([]);
-    const filterVisible = common_vendor.ref(false);
     const addingCartOrderId = common_vendor.ref(null);
     const scrollTop = common_vendor.ref(0);
     let actionDebounceTimer = null;
@@ -74,14 +68,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const bodyStyle = common_vendor.computed(() => {
       return new common_vendor.UTSJSONObject({
         paddingTop: `${headerTotalHeight.value}px`
-      });
-    });
-    const filterPanelTop = common_vendor.computed(() => {
-      return headerTotalHeight.value + TABS_SECTION_HEIGHT + TOOLBAR_SECTION_HEIGHT;
-    });
-    const filterMaskStyle = common_vendor.computed(() => {
-      return new common_vendor.UTSJSONObject({
-        top: `${filterPanelTop.value}px`
       });
     });
     const useVirtualList = common_vendor.computed(() => {
@@ -171,8 +157,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
           const data = yield utils_services_order.fetchOrderList(new common_vendor.UTSJSONObject({
             page: currentPage.value,
             pageSize: PAGE_SIZE,
-            tabKey: activeTabKey.value,
-            statusFilters: statusFilters.value
+            tabKey: activeTabKey.value
           }));
           const list = Array.isArray(data.list) ? data.list : [];
           totalCount.value = Number(data.total) || 0;
@@ -216,46 +201,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       runDebounced(() => {
         activeTabKey.value = key;
         activeTabScrollId.value = `order-tab-${key}`;
-        statusFilters.value = [];
-        loadOrders(new common_vendor.UTSJSONObject({ reset: true }));
-      });
-    }
-    function onFilterTap() {
-      runDebounced(() => {
-        draftStatusFilters.value = [...statusFilters.value];
-        filterVisible.value = true;
-      });
-    }
-    function closeFilterPanel() {
-      filterVisible.value = false;
-    }
-    function isDraftFilterSelected(value = null) {
-      return draftStatusFilters.value.includes(utils_services_order.normalizeOrderStatus(value));
-    }
-    function toggleDraftFilter(value = null) {
-      const status = utils_services_order.normalizeOrderStatus(value);
-      if (!status)
-        return null;
-      const index = draftStatusFilters.value.indexOf(status);
-      if (index >= 0) {
-        draftStatusFilters.value = draftStatusFilters.value.filter((row) => {
-          return row !== status;
-        });
-      } else {
-        draftStatusFilters.value = [...draftStatusFilters.value, status];
-      }
-    }
-    function resetDraftFilters() {
-      draftStatusFilters.value = [];
-    }
-    function confirmFilters() {
-      runDebounced(() => {
-        statusFilters.value = [...draftStatusFilters.value];
-        if (statusFilters.value.length > 0) {
-          activeTabKey.value = "all";
-          activeTabScrollId.value = "order-tab-all";
-        }
-        filterVisible.value = false;
         loadOrders(new common_vendor.UTSJSONObject({ reset: true }));
       });
     }
@@ -338,21 +283,14 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
           };
         }),
         f: activeTabScrollId.value,
-        g: common_vendor.p({
-          type: "tune",
-          size: 16,
-          color: common_vendor.unref(iconMutedColor),
-          class: "data-v-17a44f9d"
-        }),
-        h: common_vendor.o(onFilterTap, "a8"),
-        i: common_vendor.t(totalCount.value),
-        j: pageLoading.value && orders.value.length === 0
+        g: common_vendor.t(totalCount.value),
+        h: pageLoading.value && orders.value.length === 0
       }, pageLoading.value && orders.value.length === 0 ? {} : orders.value.length === 0 ? {} : common_vendor.e({
-        l: useVirtualList.value
+        j: useVirtualList.value
       }, useVirtualList.value ? {
-        m: topSpacerHeight.value + "px"
+        k: topSpacerHeight.value + "px"
       } : {}, {
-        n: common_vendor.f(displayOrders.value, (order, k0, i0) => {
+        l: common_vendor.f(displayOrders.value, (order, k0, i0) => {
           return {
             a: common_vendor.t(order.product_title),
             b: common_vendor.t(common_vendor.unref(utils_services_order.getOrderStatusLabel)(order.status)),
@@ -371,55 +309,35 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             k: order.id
           };
         }),
-        o: useVirtualList.value
+        m: useVirtualList.value
       }, useVirtualList.value ? {
-        p: bottomSpacerHeight.value + "px"
+        n: bottomSpacerHeight.value + "px"
       } : {}, {
-        q: loadingMore.value
+        o: loadingMore.value
       }, loadingMore.value ? {} : !hasMore.value && orders.value.length > 0 ? {} : {}, {
-        r: !hasMore.value && orders.value.length > 0,
-        s: common_vendor.o(onScroll, "28"),
-        t: common_vendor.o(onScrollToLower, "66")
+        p: !hasMore.value && orders.value.length > 0,
+        q: common_vendor.o(onScroll, "c3"),
+        r: common_vendor.o(onScrollToLower, "8c")
       }), {
-        k: orders.value.length === 0,
-        v: listLoading.value && orders.value.length > 0
+        i: orders.value.length === 0,
+        s: listLoading.value && orders.value.length > 0
       }, listLoading.value && orders.value.length > 0 ? {
-        w: common_vendor.o(() => {
-        }, "78"),
-        x: common_vendor.o(() => {
-        }, "1c")
+        t: common_vendor.o(() => {
+        }, "92"),
+        v: common_vendor.o(() => {
+        }, "e2")
       } : {}, {
-        y: common_vendor.s(bodyStyle.value),
-        z: filterVisible.value
-      }, filterVisible.value ? {
-        A: common_vendor.f(common_vendor.unref(filterOptions), (option, k0, i0) => {
-          return {
-            a: common_vendor.t(option.label),
-            b: isDraftFilterSelected(option.value) ? 1 : "",
-            c: option.value,
-            d: isDraftFilterSelected(option.value) ? 1 : "",
-            e: common_vendor.o(($event) => {
-              return toggleDraftFilter(option.value);
-            }, option.value)
-          };
-        }),
-        B: common_vendor.o(resetDraftFilters, "3d"),
-        C: common_vendor.o(confirmFilters, "99"),
-        D: common_vendor.o(() => {
-        }, "5e"),
-        E: common_vendor.s(filterMaskStyle.value),
-        F: common_vendor.o(closeFilterPanel, "18")
-      } : {}, {
-        G: addingCartOrderId.value
+        w: common_vendor.s(bodyStyle.value),
+        x: addingCartOrderId.value
       }, addingCartOrderId.value ? {
-        H: common_vendor.o(() => {
-        }, "40"),
-        I: common_vendor.o(() => {
-        }, "ab")
+        y: common_vendor.o(() => {
+        }, "96"),
+        z: common_vendor.o(() => {
+        }, "5a")
       } : {}, {
-        J: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
-        K: `${_ctx.u_s_b_h}px`,
-        L: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
+        A: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
+        B: `${_ctx.u_s_b_h}px`,
+        C: common_vendor.pvhc(_ctx.$scope.data.virtualHostClass)
       });
       return __returned__;
     };

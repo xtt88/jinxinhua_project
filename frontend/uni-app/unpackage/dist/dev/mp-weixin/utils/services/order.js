@@ -81,15 +81,6 @@ const ORDER_STATUS_TABS = [
     statuses: [OrderStatus.CANCELLED]
   }
 ];
-const ORDER_FILTER_OPTIONS = [
-  { value: OrderStatus.PENDING_PAY, label: "待付款" },
-  { value: OrderStatus.PENDING_SHIP, label: "待发货" },
-  { value: OrderStatus.PENDING_RECEIVE, label: "待收货" },
-  { value: OrderStatus.COMPLETED, label: "交易成功" },
-  { value: OrderStatus.CANCELLED, label: "交易关闭" },
-  { value: OrderStatus.REFUNDING, label: "退款中" },
-  { value: OrderStatus.REFUNDED, label: "已退款" }
-];
 function getOrderStatusLabel(status) {
   switch (normalizeOrderStatus(status)) {
     case OrderStatus.PENDING_PAY:
@@ -167,11 +158,8 @@ function normalizeOrderRow(raw) {
     quantity: (firstItem == null ? void 0 : firstItem.quantity) ?? 1
   };
 }
-function resolveListStatusQuery({ tabKey, statusFilters } = {}) {
+function resolveListStatusQuery({ tabKey } = {}) {
   var _a;
-  if (Array.isArray(statusFilters) && statusFilters.length > 0) {
-    return statusFilters.map(normalizeOrderStatus).filter(Boolean).join(",");
-  }
   const tab = ORDER_STATUS_TABS.find((row) => row.key === tabKey);
   if ((_a = tab == null ? void 0 : tab.statuses) == null ? void 0 : _a.length) {
     return tab.statuses.join(",");
@@ -444,7 +432,6 @@ async function payOrder(orderId, orderNo) {
   };
 }
 exports.ORDER_ADDRESS_SELECT_KEY = ORDER_ADDRESS_SELECT_KEY;
-exports.ORDER_FILTER_OPTIONS = ORDER_FILTER_OPTIONS;
 exports.ORDER_STATUS_TABS = ORDER_STATUS_TABS;
 exports.OrderStatus = OrderStatus;
 exports.buildFullAddress = buildFullAddress;

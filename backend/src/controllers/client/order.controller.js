@@ -34,6 +34,7 @@ async function getList(req, res, next) {
 
 /**
  * 订单详情：orders + order_items；仅已发货(pending_receive)/已完成才查物流
+ * C 端仅挂载 tracks（只读 tracks_json）
  * GET /api/orders/:id
  */
 async function getDetail(req, res, next) {
@@ -130,6 +131,7 @@ async function payNotify(req, res, next) {
 /**
  * C 端查询订单物流（JWT，仅本人；未发货返回空占位）
  * GET /api/orders/:id/logistics
+ * 红线：仅读 tracks_json，不依赖/不返回轨迹表其他字段
  */
 async function getLogistics(req, res, next) {
   try {
@@ -151,10 +153,10 @@ async function getLogistics(req, res, next) {
     }
 
     if (!orderService.shouldLoadLogistics(order.status)) {
-      return success(res, orderService.emptyLogisticsForPendingShip());
+      return success(res, orderService.emptyTracksForPendingShip());
     }
 
-    const data = await logisticsService.getLogisticsForOrder(order);
+    const data = await logisticsService.getTracksForClient(order);
     success(res, data);
   } catch (err) {
     next(err);

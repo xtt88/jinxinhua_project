@@ -45,7 +45,7 @@ function sanitizeOrderForClient(order) {
   return sanitized;
 }
 
-/** 待发货等未发货状态的物流占位 */
+/** 待发货等未发货状态的物流占位（B 端完整结构） */
 function emptyLogisticsForPendingShip() {
   return {
     state: null,
@@ -57,6 +57,14 @@ function emptyLogisticsForPendingShip() {
     no_tracking: true,
     hint: "商家尚未发货",
   };
+}
+
+/** C 端未发货占位：仅 tracks，符合物流表字段红线 */
+function emptyTracksForPendingShip() {
+  return logisticsService.emptyTracksForClient({
+    noTracking: true,
+    hint: "商家尚未发货",
+  });
 }
 
 function shouldLoadLogistics(status) {
@@ -264,8 +272,10 @@ async function createOrder(userId, body) {
 }
 
 /**
- * 第二阶段：订单详情（按状态按需加载物流）
+ * 订单详情（按状态按需加载物流）
  * GET /api/orders/:id
+ * - C 端（forClient=true）：仅挂载 tracks（只读 tracks_json）
+ * - B 端：挂载完整物流（可含 state / 缓存刷新）
  */
 async function getOrderDetail(orderId, { userId = null, forClient = true } = {}) {
   const detail = await orderModel.findDetailById(orderId, { forClient });
@@ -278,13 +288,17 @@ async function getOrderDetail(orderId, { userId = null, forClient = true } = {})
 
   let logistics;
   if (shouldLoadLogistics(detail.status)) {
-    // 刷新快递鸟需要 orders.shipper_code；C 端详情本身仍裁剪该字段
-    const orderForLogistics = forClient
-      ? (await orderModel.findById(orderId)) || detail
-      : detail;
-    logistics = await logisticsService.getLogisticsForOrder(orderForLogistics);
+    if (forClient) {
+      logistics = await logisticsService.getTracksForClient(detail);
+    } else {
+      // 刷新快递鸟需要 orders.shipper_code
+      const orderForLogistics = (await orderModel.findById(orderId)) || detail;
+      logistics = await logisticsService.getLogisticsForOrder(orderForLogistics);
+    }
   } else {
-    logistics = emptyLogisticsForPendingShip();
+    logistics = forClient
+      ? emptyTracksForPendingShip()
+      : emptyLogisticsForPendingShip();
   }
 
   const payload = { ...detail, logistics };
@@ -331,5 +345,6 @@ module.exports = {
   sanitizeOrderForClient,
   shouldLoadLogistics,
   emptyLogisticsForPendingShip,
+  emptyTracksForPendingShip,
   LOGISTICS_VISIBLE_STATUSES,
 };
