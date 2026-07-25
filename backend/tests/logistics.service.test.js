@@ -91,6 +91,40 @@ describe("logistics.service", () => {
     assert.equal(data.no_tracking, true);
     assert.equal(data.state, null);
     assert.deepEqual(data.tracks, []);
+    assert.equal(data.api_request_count, 0);
+    assert.equal(data.is_subscribed, 0);
+    assert.equal(data.subscribe_time, null);
+  });
+
+  it("快递订单 B 端应返回订阅监控字段", async () => {
+    await memoryRepo.createOnShip({
+      order_no: "JX-B1",
+      logistic_code: "SF0002",
+      shipper_code: "SF",
+    });
+    const subscribeTime = new Date("2026-07-01T10:00:00.000Z");
+    await memoryRepo.updateByOrderNo("JX-B1", {
+      state: 2,
+      last_update_time: new Date(),
+      is_subscribed: 1,
+      subscribe_time: subscribeTime,
+      api_request_count: 3,
+      tracks_json: [
+        { AcceptTime: "2026-07-01 10:00:00", AcceptStation: "已发车" },
+      ],
+    });
+
+    const data = await logisticsService.getLogisticsForOrder({
+      order_no: "JX-B1",
+      express_way: 0,
+      status: "pending_receive",
+    });
+
+    assert.equal(data.no_tracking, false);
+    assert.equal(data.state, 2);
+    assert.equal(data.api_request_count, 3);
+    assert.equal(data.is_subscribed, 1);
+    assert.equal(data.subscribe_time, subscribeTime);
   });
 
   it("C 端 getTracksForClient 仅返回 tracks，不含 state/last_update_time", async () => {

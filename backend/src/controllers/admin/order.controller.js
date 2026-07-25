@@ -109,6 +109,7 @@ async function updateOrderStatus(req, res, next) {
 /**
  * B 端发货：更新 orders + 写入 order_logistics_tracks + 可选订阅
  * POST /api/orders/:id/ship
+ * Body 必填 express_way（0=快递发货，1=自行配送），由管理员发货时指定
  */
 async function shipOrder(req, res, next) {
   try {
@@ -121,6 +122,65 @@ async function shipOrder(req, res, next) {
     }
 
     const updated = await orderService.shipOrder(id, req.body);
+    if (!updated) {
+      return fail(res, {
+        code: ErrorCode.ORDER_NOT_FOUND,
+        msg: "订单不存在",
+        httpStatus: 404,
+      });
+    }
+
+    success(res, updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * B 端填写 / 修改自行配送排期时间
+ * PATCH /api/orders/:id/ship-time
+ * Body: { ship_time: "YYYY-MM-DD" }
+ */
+async function updateShipTime(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!id) {
+      return fail(res, {
+        code: ErrorCode.ORDER_ID_INVALID,
+        msg: "无效的订单 id",
+      });
+    }
+
+    const updated = await orderModel.updateShipTime(id, req.body);
+    if (!updated) {
+      return fail(res, {
+        code: ErrorCode.ORDER_NOT_FOUND,
+        msg: "订单不存在",
+        httpStatus: 404,
+      });
+    }
+
+    success(res, updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * B 端撤销自行配送发货
+ * POST /api/orders/:id/unship
+ */
+async function unshipOrder(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!id) {
+      return fail(res, {
+        code: ErrorCode.ORDER_ID_INVALID,
+        msg: "无效的订单 id",
+      });
+    }
+
+    const updated = await orderModel.unshipOrder(id);
     if (!updated) {
       return fail(res, {
         code: ErrorCode.ORDER_NOT_FOUND,
@@ -204,6 +264,8 @@ module.exports = {
   getDetail,
   updateOrderStatus,
   shipOrder,
+  updateShipTime,
+  unshipOrder,
   confirmDelivery,
   getLogistics,
 };

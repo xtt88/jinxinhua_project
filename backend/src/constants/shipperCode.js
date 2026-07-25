@@ -4,9 +4,13 @@
  * @see https://www.kdniao.com/documents
  */
 
-/** 前端下拉框：显示 name，提交 code */
+/**
+ * 前端下拉框：显示 name，提交 code
+ * requireCustomerName：快递鸟轨迹查询 CustomerName（寄件人尾号）必填
+ * 当前：顺丰 SF、中通 ZTO、跨越 KYSY
+ */
 const SUPPORTED_SHIPPERS = [
-  { code: "ZTO", name: "中通快递", requireCustomerName: false },
+  { code: "ZTO", name: "中通快递", requireCustomerName: true },
   { code: "STO", name: "申通快递", requireCustomerName: false },
   { code: "YTO", name: "圆通速递", requireCustomerName: false },
   { code: "YD", name: "韵达速递（快递）", requireCustomerName: false },
@@ -21,6 +25,7 @@ const SUPPORTED_SHIPPERS = [
   { code: "CNSD", name: "菜鸟速递", requireCustomerName: false },
   { code: "CNCY", name: "菜鸟橙运", requireCustomerName: false },
   { code: "DNWL", name: "丹鸟物流", requireCustomerName: false },
+  { code: "KYSY", name: "跨越速运", requireCustomerName: true },
 ];
 
 /** 由 SUPPORTED_SHIPPERS 派生，供校验逻辑引用 */

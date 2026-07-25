@@ -308,7 +308,8 @@ async function getOrderDetail(orderId, { userId = null, forClient = true } = {})
 /**
  * 第三阶段：后台发货
  * POST /api/orders/:id/ship
- * - 更新 orders.status → pending_receive，写入 shipper_code / tracking_no / ship_time
+ * - body.express_way 必填（0=快递，1=自行配送），由管理员发货时指定
+ * - 更新 orders.status → pending_receive，写入 express_way 及对应履约字段
  * - 快递：事务内镜像写入 order_logistics_tracks
  * - 可选：快递鸟订阅（失败不回滚发货）
  */

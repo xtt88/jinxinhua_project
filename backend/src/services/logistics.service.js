@@ -363,6 +363,9 @@ function buildAdminLogisticsResponse({
   lastUpdateTime,
   delayed = false,
   noTracking = false,
+  apiRequestCount = 0,
+  isSubscribed = 0,
+  subscribeTime = null,
 }) {
   return {
     state: noTracking ? null : state,
@@ -372,6 +375,9 @@ function buildAdminLogisticsResponse({
     delayed,
     delay_hint: delayed ? DELAY_HINT : null,
     no_tracking: noTracking || false,
+    api_request_count: apiRequestCount,
+    is_subscribed: isSubscribed,
+    subscribe_time: subscribeTime || null,
   };
 }
 
@@ -473,6 +479,9 @@ async function getLogisticsForOrder(order) {
     tracks: formatTracksForClient(track.tracks_json),
     lastUpdateTime: track.last_update_time,
     delayed,
+    apiRequestCount: track.api_request_count,
+    isSubscribed: track.is_subscribed,
+    subscribeTime: track.subscribe_time,
   });
 }
 

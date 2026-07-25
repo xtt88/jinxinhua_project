@@ -134,6 +134,22 @@ function hasSelfOnlyFields(payload) {
   return payload.ship_time !== undefined;
 }
 
+/**
+ * 解析发货请求中的配送方式（必填，仅允许 0 / 1）
+ * @param {object} payload
+ * @returns {number}
+ */
+function resolveShipExpressWay(payload) {
+  if (payload.express_way === undefined || payload.express_way === null) {
+    throw createModelError("配送方式无效", ErrorCode.ORDER_SHIP_PARAMS_INVALID);
+  }
+  const way = Number(payload.express_way);
+  if (way !== ExpressWay.COURIER && way !== ExpressWay.SELF) {
+    throw createModelError("配送方式无效", ErrorCode.ORDER_SHIP_PARAMS_INVALID);
+  }
+  return way;
+}
+
 function generateOrderNo() {
   const now = Date.now();
   const rand = Math.floor(Math.random() * 10000)
@@ -552,7 +568,8 @@ async function updateStatus(id, toStatus, extra = {}) {
 
 /**
  * B 端发货 / 排期配送（事务）
- * - 更新 orders：status → pending_receive；快递写入 shipper_code / tracking_no / customer_name
+ * - 配送方式由请求 body.express_way 指定（非订单创建时的旧值）
+ * - 更新 orders：status → pending_receive；写入 express_way 及对应履约字段
  * - 快递：同步镜像写入 order_logistics_tracks（logistic_code / shipper_code）
  */
 async function shipOrder(id, payload = {}) {
@@ -565,13 +582,15 @@ async function shipOrder(id, payload = {}) {
     throw createModelError("仅待发货订单可发货", ErrorCode.ORDER_SHIP_INVALID);
   }
 
+  const expressWay = resolveShipExpressWay(payload);
+
   const pool = getPool();
   const conn = await pool.getConnection();
 
   try {
     await conn.beginTransaction();
 
-    if (existing.express_way === ExpressWay.COURIER) {
+    if (expressWay === ExpressWay.COURIER) {
       if (hasSelfOnlyFields(payload)) {
         throw createModelError(
           "快递发货订单无需填写 ship_time",
@@ -609,7 +628,7 @@ async function shipOrder(id, payload = {}) {
         : requiresCustomerName(shipperCode);
       if (needCustomerName && !customerName) {
         throw createModelError(
-          "该快递公司需填写寄件人手机尾号",
+          "该快递公司需填写寄件人尾号",
           ErrorCode.ORDER_SHIPPER_NAME_REQUIRED
         );
       }
@@ -617,6 +636,7 @@ async function shipOrder(id, payload = {}) {
       await conn.query(
         `UPDATE orders
          SET status = ?,
+             express_way = ?,
              shipper_code = ?,
              tracking_no = ?,
              customer_name = ?,
@@ -624,6 +644,7 @@ async function shipOrder(id, payload = {}) {
          WHERE id = ?`,
         [
           OrderStatus.PENDING_RECEIVE,
+          ExpressWay.COURIER,
           shipperCode,
           trackingNo,
           customerName || null,
@@ -652,7 +673,7 @@ async function shipOrder(id, payload = {}) {
           [existing.order_no, trackingNo, shipperCode]
         );
       }
-    } else if (existing.express_way === ExpressWay.SELF) {
+    } else if (expressWay === ExpressWay.SELF) {
       if (hasCourierOnlyFields(payload)) {
         throw createModelError(
           "自行配送订单无需填写快递信息",
@@ -660,28 +681,33 @@ async function shipOrder(id, payload = {}) {
         );
       }
 
-      const shipTime = String(payload.ship_time || "").trim();
-      if (!isValidDateString(shipTime)) {
-        throw createModelError(
-          "ship_time 为必填项，格式须为 YYYY-MM-DD",
-          ErrorCode.ORDER_SHIP_PARAMS_INVALID
-        );
+      let shipTime = null;
+      const rawShipTime = payload.ship_time;
+      if (
+        rawShipTime !== undefined &&
+        rawShipTime !== null &&
+        String(rawShipTime).trim() !== ""
+      ) {
+        const trimmed = String(rawShipTime).trim();
+        if (!isValidDateString(trimmed)) {
+          throw createModelError(
+            "ship_time 格式须为 YYYY-MM-DD",
+            ErrorCode.ORDER_SHIP_PARAMS_INVALID
+          );
+        }
+        shipTime = trimmed;
       }
 
       await conn.query(
         `UPDATE orders
          SET status = ?,
+             express_way = ?,
              ship_time = ?,
              shipper_code = NULL,
              tracking_no = NULL,
              customer_name = NULL
          WHERE id = ?`,
-        [OrderStatus.PENDING_RECEIVE, shipTime, id]
-      );
-    } else {
-      throw createModelError(
-        "订单配送方式无效",
-        ErrorCode.ORDER_SHIP_PARAMS_INVALID
+        [OrderStatus.PENDING_RECEIVE, ExpressWay.SELF, shipTime, id]
       );
     }
 
@@ -692,6 +718,88 @@ async function shipOrder(id, payload = {}) {
   } finally {
     conn.release();
   }
+
+  return findById(id);
+}
+
+/**
+ * B 端填写 / 修改自行配送排期时间
+ * - 仅 express_way=1 且 status=pending_receive
+ */
+async function updateShipTime(id, payload = {}) {
+  const existing = await findById(id);
+  if (!existing) {
+    return null;
+  }
+
+  if (existing.express_way !== ExpressWay.SELF) {
+    throw createModelError(
+      "该订单非自行配送，无法填写排期时间",
+      ErrorCode.ORDER_CONFIRM_NOT_SELF
+    );
+  }
+
+  if (existing.status !== OrderStatus.PENDING_RECEIVE) {
+    throw createModelError(
+      "仅待收货订单可填写或修改排期时间",
+      ErrorCode.ORDER_SHIP_TIME_STATUS_INVALID
+    );
+  }
+
+  const shipTime = String(payload.ship_time || "").trim();
+  if (!isValidDateString(shipTime)) {
+    throw createModelError(
+      "ship_time 为必填项，格式须为 YYYY-MM-DD",
+      ErrorCode.ORDER_SHIP_PARAMS_INVALID
+    );
+  }
+
+  const pool = getPool();
+  await pool.query(`UPDATE orders SET ship_time = ? WHERE id = ?`, [
+    shipTime,
+    id,
+  ]);
+
+  return findById(id);
+}
+
+/**
+ * B 端撤销自行配送发货（pending_receive → pending_ship）
+ * - 仅 express_way=1 且 status=pending_receive
+ * - 清空履约字段，express_way 置 NULL，便于下次发货重新选择配送方式
+ */
+async function unshipOrder(id) {
+  const existing = await findById(id);
+  if (!existing) {
+    return null;
+  }
+
+  if (existing.express_way !== ExpressWay.SELF) {
+    throw createModelError(
+      "该订单非自行配送，无法撤销发货",
+      ErrorCode.ORDER_CONFIRM_NOT_SELF
+    );
+  }
+
+  if (existing.status !== OrderStatus.PENDING_RECEIVE) {
+    throw createModelError(
+      "仅待收货订单可撤销发货",
+      ErrorCode.ORDER_UNSHIP_STATUS_INVALID
+    );
+  }
+
+  const pool = getPool();
+  await pool.query(
+    `UPDATE orders
+     SET status = ?,
+         express_way = NULL,
+         ship_time = NULL,
+         shipper_code = NULL,
+         tracking_no = NULL,
+         customer_name = NULL
+     WHERE id = ?`,
+    [OrderStatus.PENDING_SHIP, id]
+  );
 
   return findById(id);
 }
@@ -757,6 +865,8 @@ module.exports = {
   markPaidAndDeductStock,
   updateStatus,
   shipOrder,
+  updateShipTime,
+  unshipOrder,
   confirmDelivery,
   completeFromLogistics,
   generateOrderNo,

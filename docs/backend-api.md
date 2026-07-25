@@ -3,7 +3,7 @@
 > 扫描范围：`backend/src` 全部路由与 Controller  
 > 全局前缀：`/api`（见 `app.js`）  
 > 路由分流：按 Host 区分 C 端 / B 端（见 `routes/index.js`）；物流路由（`/api/logistics/*`）在 Host 分流之前挂载，两端均可达
-> 文档更新日期：2026-07-16（按现网 `orders` / `order_logistics_tracks` 表结构核对物流与订单接口；补全 `GET /api/logistics/track`）
+> 文档更新日期：2026-07-17（发货模块：自行配送 `ship_time` 选填、`PATCH /ship-time` 排期、`POST /unship` 撤销发货）
 
 | 端 | 域名 / 标识 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@
 - 无注释/废弃路由
 - 健康检查接口（`/health`、`/health/db`）归入文末「运维接口」，不计入业务接口统计
 
-**统计：** C 端业务接口 **21** 个，B 端业务接口 **26** 个，跨端公开 **1** 个，跨端鉴权 **1** 个，合计 **49** 个（不含运维 2 个）
+**统计：** C 端业务接口 **21** 个，B 端业务接口 **27** 个，跨端公开 **1** 个，跨端鉴权 **1** 个，合计 **50** 个（不含运维 2 个）
 
 ---
 
@@ -92,13 +92,13 @@
 | 5 | `refunding` |
 | 6 | `refunded` |
 
-**通用状态流转（`updateStatus` 内部使用，不含发货/确认配送）：**
+**通用状态流转（`PATCH /api/orders/:id/status`，不含发货 / 确认配送 / 撤销发货）：**
 
 | 当前状态 | 可流转至 |
 |---|---|
 | `pending_pay` | `pending_ship`（支付回调）、`cancelled`（用户取消） |
 | `pending_ship` | `refunding`（退款流程，接口待实现） |
-| `pending_receive` | —（→ `completed` 走专用接口，见 B 端发货模块） |
+| `pending_receive` | —（`updateStatus` 不可直接流转；→ `completed` 走专用接口；自行配送可 `POST /unship` 回退 `pending_ship`，见下方发货模块） |
 | `refunding` | `refunded` |
 | `completed` / `cancelled` / `refunded` | 不可再流转 |
 
@@ -106,7 +106,9 @@
 
 | 场景 | 接口 | 状态变化 |
 |---|---|---|
-| 快递发货 / 自行配送排期 | `POST /api/orders/:id/ship` | `pending_ship` → `pending_receive` |
+| 快递发货 / 自行配送发货 | `POST /api/orders/:id/ship` | `pending_ship` → `pending_receive` |
+| 自行配送填写 / 修改排期 | `PATCH /api/orders/:id/ship-time` | 不变（`pending_receive`） |
+| 自行配送撤销发货 | `POST /api/orders/:id/unship` | `pending_receive` → `pending_ship` |
 | 自行配送确认完成 | `POST /api/orders/:id/confirm-delivery` | `pending_receive` → `completed` |
 | 快递签收完成 | 快递鸟在途监控回调 / 即时查询兜底刷新（签收态） | `pending_receive` → `completed` |
 
@@ -114,8 +116,16 @@
 
 | 值 | 含义 |
 |---|---|
+| `NULL` | 未发货或已撤销发货（`POST /unship` 清空）；待发货状态下由下次 `POST /ship` 重新指定 |
 | 0 | 快递发货 |
 | 1 | 自行配送 |
+
+**生命周期：**
+
+- **下单（`POST /api/orders`）**：`orders.express_way` 由订单内商品 `products.express_way` 聚合写入（须一致，否则 `44005`）；创建时为**预估值**，待发货前可被 B 端覆盖。
+- **发货（`POST /api/orders/:id/ship`）**：Body **必填** `express_way`，由管理员在发货时手动指定；成功后**回写** `orders.express_way`，并以本次选择决定走快递分支或自行配送分支（不再读取创建时的旧值）。自行配送时 `ship_time` **选填**。
+- **排期（`PATCH /api/orders/:id/ship-time`）**：仅自行配送且 `pending_receive` 时可补填 / 修改 `ship_time`。
+- **撤销发货（`POST /api/orders/:id/unship`）**：仅自行配送且 `pending_receive` 时可回退至 `pending_ship`；**清空** `express_way`、`ship_time` 及快递履约字段，便于改选配送方式后重新发货。
 
 > 历史商品 `products.express_way` 为 `NULL` 时，创建订单校验按 **0（快递发货）** 处理。数据修复 SQL：`backend/scripts/fix_products_express_way_null.sql`
 
@@ -133,7 +143,7 @@
 
 **快递发货履约链路概要：**
 
-1. B 端 `POST /ship`（`express_way=0`）成功后：镜像写入 `order_logistics_tracks`，并订阅快递鸟在途监控（失败不回滚发货）
+1. B 端 `POST /ship`（Body `express_way=0`）成功后：回写 `orders.express_way`，镜像写入 `order_logistics_tracks`，并订阅快递鸟在途监控（失败不回滚发货）
 2. 快递鸟推送 `POST /api/logistics/kdn-callback`：验签后更新轨迹；若简化态为已签收，则将订单 `pending_receive` → `completed`
 3. C 端 `GET /api/orders/:id/logistics`（及详情内嵌 `logistics`）：**仅读取** `tracks_json` 展示轨迹，不查询/不依赖轨迹表其他字段，不做即时查询兜底
 4. B 端 `GET /api/orders/:id/logistics`：读库内轨迹缓存；缓存过期时可能触发快递鸟即时查询兜底刷新（同样可在签收时完成订单）
@@ -148,11 +158,13 @@
 |---|---|---|
 | 44005 | `ORDER_EXPRESS_WAY_MISMATCH` | 下单 items 配送方式不一致 |
 | 44006 | `ORDER_SHIP_INVALID` | 非 `pending_ship` 调用发货 |
-| 44007 | `ORDER_SHIP_PARAMS_INVALID` | 发货参数缺失、格式错误或字段互斥 |
-| 44008 | `ORDER_SHIPPER_NAME_REQUIRED` | 顺丰（SF）等需 `customer_name` 的快递公司缺该字段 |
-| 44009 | `ORDER_CONFIRM_NOT_SELF` | 快递订单误调确认配送 |
+| 44007 | `ORDER_SHIP_PARAMS_INVALID` | 发货参数缺失、格式错误或字段互斥（含缺失/非法 `express_way` → msg「配送方式无效」） |
+| 44008 | `ORDER_SHIPPER_NAME_REQUIRED` | 顺丰（SF）、中通（ZTO）、跨越（KYSY）等需 `customer_name`（寄件人尾号）的快递公司缺该字段 |
+| 44009 | `ORDER_CONFIRM_NOT_SELF` | 非自行配送订单误调确认配送 / 填写排期 / 撤销发货 |
 | 44010 | `ORDER_SHIP_TIME_REQUIRED` | 未排期就确认配送 |
 | 44011 | `ORDER_CONFIRM_STATUS_INVALID` | 非 `pending_receive` 调用确认配送 |
+| 44012 | `ORDER_SHIP_TIME_STATUS_INVALID` | 非 `pending_receive` 调用填写 / 修改排期 |
+| 44014 | `ORDER_UNSHIP_STATUS_INVALID` | 非 `pending_receive` 调用撤销发货 |
 
 ### 1.4 规格相关字段（categories / products / skus）
 
@@ -579,7 +591,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 | `freight` | number | 运费（当前固定 0） |
 | `pay_amount` | number | 应付金额 |
 | `status` | string | 初始为 `pending_pay` |
-| `express_way` | number | 0=快递发货，1=自行配送（取自商品） |
+| `express_way` | number | 0=快递发货，1=自行配送（创建时取自商品聚合；发货前为预估值，最终以 B 端发货回写为准） |
 | `tracking_no` | string \| null | 快递单号 |
 | `ship_time` | string \| null | 预计送达日（`YYYY-MM-DD`，自行配送） |
 | `pay_time` | string \| null | 支付时间 |
@@ -693,7 +705,7 @@ key 为 `express_way`，value 为对应 `product_id` 数组。
 |---|---|---|
 | `code` | string | 快递鸟 ShipperCode（提交用） |
 | `name` | string | 中文名称（展示用） |
-| `requireCustomerName` | boolean | 发货时是否需填 `customer_name`（发货校验在 B 端） |
+| `requireCustomerName` | boolean | 发货时是否需填 `customer_name`（寄件人尾号；发货校验在 B 端） |
 
 **归属：** `controllers/shippers.controller.js` → `getList`  
 **路由：** `routes/shippers.routes.js`
@@ -1156,28 +1168,102 @@ attributes_hash = SHA256(hashInput)
 
 #### POST `/api/orders/:id/ship`
 
-B 端发货 / 排期配送（需 JWT + Admin）。仅 `status=pending_ship` 可调用；成功后 `status` → `pending_receive`，并触发订单通知占位（`shipped`）。
+B 端发货（需 JWT + Admin）。仅 `status=pending_ship` 可调用；成功后 `status` → `pending_receive`，并触发订单通知占位（`shipped`）。自行配送时 `ship_time` 可选，不传则写入 `null`。
+
+配送方式由请求 Body 的 `express_way` 指定（管理员发货时手动选择），**不**再依据订单创建时写入的旧值分支；发货成功后会将 `orders.express_way` 更新为本次提交的值。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | Path | `id` | number | 是 | 订单 ID |
 
-**Body（按 `order.express_way` 分支，互斥）：**
+**Body（公共 + 按 `express_way` 分支，互斥）：**
 
-| express_way | 字段 | 类型 | 必填 | 说明 |
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `express_way` | number | 是 | 配送方式：`0`=快递发货，`1`=自行配送；缺失或非 `0`/`1` → `44007`（msg「配送方式无效」） |
+
+| `express_way` | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | 0 快递发货 | `shipper_code` | string | 是 | 快递鸟 ShipperCode |
 | 0 快递发货 | `tracking_no` | string | 是 | 快递单号 |
-| 0 快递发货 | `customer_name` | string | 条件 | `requireCustomerName=true` 的快递公司必填（当前为 SF，见 `GET /api/shippers`） |
-| 1 自行配送 | `ship_time` | string | 是 | 预计送达日，`YYYY-MM-DD` |
+| 0 快递发货 | `customer_name` | string | 条件 | `requireCustomerName=true` 的快递公司必填（当前为 SF / ZTO / KYSY，见 `GET /api/shippers`）；对应快递鸟 `CustomerName`（寄件人尾号，一般为手机后 4 位） |
+| 0 快递发货 | `ship_time` | — | 禁止 | 传了 → `44007`（快递发货无需 `ship_time`） |
+| 1 自行配送 | `ship_time` | string | 否 | 预计送达日，`YYYY-MM-DD`；不传或传空则写入 `null`，可后续通过 `PATCH /ship-time` 补填 |
+| 1 自行配送 | `shipper_code` / `tracking_no` / `customer_name` 等 | — | 禁止 | 传了快递字段 → `44007` |
 
-**错误码：** `44006`（状态不符）、`44007`（参数/互斥字段）、`44008`（缺 customer_name）
+**错误码：** `44006`（状态不符）、`44007`（参数/互斥字段/配送方式无效）、`44008`（缺 customer_name）
+
+**出参 `data`：** 更新后的 Order（完整字段，含本次回写的 `express_way`）
+
+**副作用（Body `express_way=0`）：** 发货成功后调用 `logisticsService.subscribeAfterShip`——向 `order_logistics_tracks` 镜像写入单号/公司编码，并订阅快递鸟在途监控（订阅失败仅打日志，**不回滚**发货）。
+
+**归属：** `controllers/admin/order.controller.js` → `shipOrder`  
+**服务 / 模型：** `services/order.service.js` → `shipOrder`；`models/order.model.js` → `shipOrder`
+
+---
+
+#### PATCH `/api/orders/:id/ship-time`
+
+B 端填写 / 修改自行配送订单的排期时间（需 JWT + Admin）。填写与修改共用同一接口，已有 `ship_time` 也可覆盖更新。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 订单 ID |
+
+**Body：**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ship_time` | string | 是 | 预计送达日，`YYYY-MM-DD`；缺失或格式非法 → `44007` |
+
+**前置条件：**
+
+- `express_way` 必须为 `1`（自行配送），否则 → `44009`（msg「该订单非自行配送，无法填写排期时间」）
+- `status` 必须为 `pending_receive`（已发货、未完成），否则 → `44012`（msg「仅待收货订单可填写或修改排期时间」）
+
+> 未发货（`pending_ship`）应走 `POST /ship` 正常发货流程；已完成（`completed`）等终态不可再改排期。
+
+**错误码：** `44007`（参数缺失 / 格式错误）、`44009`（非自行配送）、`44012`（状态非 `pending_receive`）
 
 **出参 `data`：** 更新后的 Order（完整字段）
 
-**副作用（快递发货 `express_way=0`）：** 发货成功后调用 `logisticsService.onOrderShipped`——向 `order_logistics_tracks` 镜像写入单号/公司编码，并订阅快递鸟在途监控（订阅失败仅打日志，**不回滚**发货）。
+**归属：** `controllers/admin/order.controller.js` → `updateShipTime`  
+**模型：** `models/order.model.js` → `updateShipTime`
 
-**归属：** `controllers/admin/order.controller.js` → `shipOrder`
+---
+
+#### POST `/api/orders/:id/unship`
+
+B 端撤销自行配送发货（需 JWT + Admin）。仅 `express_way=1` 且 `status=pending_receive` 时可调用；成功后订单回退至 `pending_ship`，清空本次发货写入的履约字段，便于管理员重新走 `POST /ship`（例如改选快递发货）。
+
+| 类型 | 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| Path | `id` | number | 是 | 订单 ID |
+
+**Body：** 无
+
+**前置条件：**
+
+- `express_way` 必须为 `1`（自行配送），否则 → `44009`（msg「该订单非自行配送，无法撤销发货」）
+- `status` 必须为 `pending_receive`，否则 → `44014`（msg「仅待收货订单可撤销发货」）
+
+> 快递发货（`express_way=0`）一旦录入运单号可能已产生真实物流动作，**不提供**撤销发货。已完成（`completed`）等终态亦不可撤销。
+
+**成功后写入：**
+
+| 字段 | 值 |
+|---|---|
+| `status` | `pending_ship` |
+| `express_way` | `NULL` |
+| `ship_time` | `NULL` |
+| `shipper_code` / `tracking_no` / `customer_name` | `NULL` |
+
+**错误码：** `44009`（非自行配送）、`44014`（状态非 `pending_receive`）
+
+**出参 `data`：** 更新后的 Order（完整字段）
+
+**归属：** `controllers/admin/order.controller.js` → `unshipOrder`  
+**模型：** `models/order.model.js` → `unshipOrder`
 
 ---
 
@@ -1203,7 +1289,7 @@ B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已�
 
 #### GET `/api/orders/:id/logistics`
 
-查询订单物流轨迹（需 JWT + Admin，不限下单用户）。读库内轨迹缓存；缓存过期时可兜底即时查询。出参含 `state` / `state_label` / `last_update_time` 等（与 C 端精简结构不同）。
+查询订单物流轨迹（需 JWT + Admin，不限下单用户）。读库内轨迹缓存；缓存过期时可兜底即时查询。出参含 `state` / `state_label` / `last_update_time` 及订阅监控字段（与 C 端精简结构不同）。
 
 | 类型 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -1220,6 +1306,9 @@ B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已�
 | `delayed` | boolean | 本次兜底刷新失败时为 `true` |
 | `delay_hint` | string \| null | `delayed=true` 时的提示文案 |
 | `no_tracking` | boolean | 自行配送等无可查物流时为 `true` |
+| `api_request_count` | number | 即时查询累计次数（来自 `order_logistics_tracks.api_request_count`，用于计费/调用量监控） |
+| `is_subscribed` | number | 是否开启在途监控订阅：`0`=否，`1`=是（来自 `order_logistics_tracks.is_subscribed`） |
+| `subscribe_time` | string \| null | 订阅成功时间（来自 `order_logistics_tracks.subscribe_time`）；未订阅或未发货时为 `null` |
 
 **错误码：** `44001`（无效 id）、`404` + 订单不存在
 
@@ -1230,7 +1319,7 @@ B 端确认自行配送完成（需 JWT + Admin）。仅 `express_way=1` 且已�
 
 #### GET `/api/shippers`
 
-支持的快递公司列表（需 JWT + Admin）。B 端发货表单下拉框：展示 `name`，提交 `code`；`requireCustomerName` 用于控制是否展示/必填寄件人手机尾号输入框。
+支持的快递公司列表（需 JWT + Admin）。B 端发货表单下拉框：展示 `name`，提交 `code`；`requireCustomerName` 用于控制是否展示/必填寄件人尾号输入框（当前 SF、ZTO、KYSY 为 `true`）。
 
 **出参 `data`：** 同 C 端 `GET /api/shippers`（`Shipper[]`）
 
@@ -1295,7 +1384,7 @@ Query 参数同 B 端 `GET /api/orders`。
 | 调用方 | 物流数据来源 | 出参物流字段 |
 |---|---|---|
 | 普通用户（C） | 仅读 `order_logistics_tracks.tracks_json` | 同 C 端 `GET /api/orders/:id/logistics`（`tracks` / `no_tracking`，可选 `hint`） |
-| 员工（B） | 缓存 + 可选即时查询兜底 | 同 B 端 `GET /api/orders/:id/logistics`（含 `state` / `state_label` 等）；额外返回 `shipper_code` |
+| 员工（B） | 缓存 + 可选即时查询兜底 | 同 B 端 `GET /api/orders/:id/logistics`（含 `state` / `state_label` / `api_request_count` / `is_subscribed` / `subscribe_time` 等）；额外返回 `shipper_code` |
 
 **出参 `data` 公共字段：**
 
@@ -1441,6 +1530,8 @@ Query 参数同 B 端 `GET /api/orders`。
 | GET | `/api/orders` | JWT+Admin | `admin/order.controller` → `getList` |
 | GET | `/api/orders/:id` | JWT+Admin | `admin/order.controller` → `getDetail` |
 | POST | `/api/orders/:id/ship` | JWT+Admin | `admin/order.controller` → `shipOrder` |
+| PATCH | `/api/orders/:id/ship-time` | JWT+Admin | `admin/order.controller` → `updateShipTime` |
+| POST | `/api/orders/:id/unship` | JWT+Admin | `admin/order.controller` → `unshipOrder` |
 | POST | `/api/orders/:id/confirm-delivery` | JWT+Admin | `admin/order.controller` → `confirmDelivery` |
 | GET | `/api/orders/:id/logistics` | JWT+Admin | `admin/order.controller` → `getLogistics` |
 | GET | `/api/shippers` | JWT+Admin | `shippers.controller` → `getList` |
@@ -1563,8 +1654,8 @@ Query 参数同 B 端 `GET /api/orders`。
 | `status` | enum | 是 | `pending_pay` | 见 §1.3 |
 | `tracking_no` | varchar(100) | 是 | — | 快递单号 |
 | `shipper_code` | varchar(20) | 是 | — | 快递鸟 ShipperCode |
-| `customer_name` | varchar(20) | 是 | — | 寄件人手机尾号（B 端履约字段，C 端接口不返回） |
-| `express_way` | tinyint | 是 | `0` | 0=快递发货，1=自行配送 |
+| `customer_name` | varchar(20) | 是 | — | 寄件人尾号（B 端履约字段，对应快递鸟 `CustomerName`；C 端接口不返回） |
+| `express_way` | tinyint | 是 | `0` | 0=快递发货，1=自行配送，`NULL`=未发货或已撤销；创建时由商品聚合写入，**发货时由 `POST /ship` 回写**；**撤销发货（`POST /unship`）时清空为 `NULL`** |
 | `pay_time` | datetime | 是 | — | 支付时间 |
 | `ship_time` | date | 是 | — | 预计送达日（自行配送） |
 | `wx_pay_no` | varchar(64) | 是 | — | 微信支付单号 |
@@ -1615,13 +1706,28 @@ products.attribute_keys（含扩展规格维度）
 **快递履约：**
 
 ```
-POST /ship (express_way=0)
-        ↓ 写 orders.tracking_no / shipper_code / customer_name + pending_receive
-onOrderShipped → order_logistics_tracks（镜像 logistic_code / shipper_code）+ 快递鸟订阅(8008)
+POST /ship（Body 必填 express_way，管理员指定 0 或 1）
+        ↓ 写 orders.express_way + 对应履约字段 + pending_receive
+express_way=0 → tracking_no / shipper_code / customer_name；express_way=1 → ship_time（选填，可后续 PATCH /ship-time 补填）
+subscribeAfterShip → order_logistics_tracks（镜像 logistic_code / shipper_code）+ 快递鸟订阅(8008)（仅 express_way=0）
         ↓ 推送 kdn-callback / B 端查询兜底
 tracks_json / state 更新；签收(state=3) → orders.completed
 GET /orders/:id/logistics（C）或 GET /logistics/track（用户）→ 仅 tracks_json → tracks[{ time, station }]
 GET /orders/:id/logistics（B）或 GET /logistics/track（员工）→ 缓存 + 可选即时查询 → 含 state / tracks
+```
+
+**自行配送履约：**
+
+```
+POST /ship（express_way=1，ship_time 选填）→ pending_receive
+        ↓ 可选
+PATCH /ship-time（补填 / 修改 ship_time，仍 pending_receive）
+        ↓ 可选（改选快递等场景）
+POST /unship → pending_ship，express_way / ship_time / 快递字段清空为 NULL
+        ↓ 重新
+POST /ship（可改选 express_way=0 或 1）
+        ↓
+POST /confirm-delivery（须已有 ship_time）→ completed
 ```
 
 **Postman 本地测试提醒：** B 端请求须加 Header `X-Admin-Host: 1`。

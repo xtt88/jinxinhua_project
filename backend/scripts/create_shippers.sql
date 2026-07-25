@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS `shippers` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 INSERT INTO `shippers` (`code`, `name`, `require_customer_name`, `sort_order`, `is_active`) VALUES
-  ('ZTO', '中通快递', 0, 10, 1),
+  ('ZTO', '中通快递', 1, 10, 1),
   ('STO', '申通快递', 0, 20, 1),
   ('YTO', '圆通速递', 0, 30, 1),
   ('YD', '韵达速递（快递）', 0, 40, 1),
@@ -28,7 +28,8 @@ INSERT INTO `shippers` (`code`, `name`, `require_customer_name`, `sort_order`, `
   ('JTSD', '极兔速递', 0, 120, 1),
   ('CNSD', '菜鸟速递', 0, 130, 1),
   ('CNCY', '菜鸟橙运', 0, 140, 1),
-  ('DNWL', '丹鸟物流', 0, 150, 1)
+  ('DNWL', '丹鸟物流', 0, 150, 1),
+  ('KYSY', '跨越速运', 1, 160, 1)
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `require_customer_name` = VALUES(`require_customer_name`),
